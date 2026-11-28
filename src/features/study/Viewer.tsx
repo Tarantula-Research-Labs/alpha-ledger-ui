@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { Button, EmptyState } from "@/core/ui";
 import { GearSpinner } from "@/core/ui/GearSpinner";
+import { ActionsMenu, type MenuAction } from "./ActionsMenu";
 import { errorText, fileName, folderOf, openStudyFile, openUpload, type Passage, type StudyFile, type StudyKind, type StudySection } from "./study";
 import st from "./study.module.css";
 
@@ -106,6 +107,20 @@ export function Viewer({ section, file, onOpened, onBrowse, onToggleFiles, full,
     }
   }, [isPdf, state, onPages, onPage]);
 
+  // The bar holds only the Files button, the title and this list. "Download PDF" opens the notebook in a new tab, where the page starts printing.
+  const actions: MenuAction[] = [{ label: "Ask", onSelect: onAsk, checked: askOpen }];
+  if (state.phase === "ready") {
+    const url = state.url;
+    actions.push({ label: "Open in new tab", onSelect: () => window.open(url, "_blank", "noopener,noreferrer") });
+  }
+  actions.push({ label: full ? "Exit full screen" : "Full screen", onSelect: onToggleFull });
+  if (state.phase === "ready" && state.kind === "notebook") {
+    const url = state.url;
+    actions.push({ label: "Download PDF", onSelect: () => window.open(`${url}#print`, "_blank", "noopener,noreferrer") });
+  }
+  if (file) actions.push({ label: "Reload", onSelect: () => setTick((t) => t + 1), disabled: state.phase === "loading" });
+  if (file?.uploaded) actions.push({ label: "Remove", onSelect: onRemove });
+
   return (
     <section className={st.viewer} aria-label="Reader">
       <div className={st.viewerBar}>
@@ -123,28 +138,7 @@ export function Viewer({ section, file, onOpened, onBrowse, onToggleFiles, full,
           )}
         </div>
         {file?.badge === "updated" && <span className={st.note}>Updated on GitHub</span>}
-        {state.phase === "ready" && (
-          <Button variant="quiet" onClick={() => window.open(state.url, "_blank", "noopener,noreferrer")}>
-            <span className={st.long}>Open in new tab</span>
-            <span className={st.short}>New tab</span>
-          </Button>
-        )}
-        {file && (
-          <Button variant="quiet" className={st.reloadBtn} onClick={() => setTick((t) => t + 1)} disabled={state.phase === "loading"}>
-            Reload
-          </Button>
-        )}
-        {file?.uploaded && (
-          <Button variant="quiet" onClick={onRemove}>
-            Remove
-          </Button>
-        )}
-        <Button variant={askOpen ? "primary" : "default"} onClick={onAsk} aria-pressed={askOpen}>
-          Ask
-        </Button>
-        <Button variant="quiet" onClick={onToggleFull} aria-pressed={full}>
-          {full ? "Exit full screen" : "Full screen"}
-        </Button>
+        <ActionsMenu actions={actions} />
       </div>
       <div className={st.frameWrap}>
         {state.phase === "idle" && (

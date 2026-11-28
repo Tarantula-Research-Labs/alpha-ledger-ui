@@ -72,8 +72,13 @@
 .viewerBar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--line); }
 .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
 .crumb { color: var(--muted); }
-.long { display: inline; }
-.short { display: none; }
+/* The actions list at the right end of the reader bar. */
+.actions { position: relative; flex: none; }
+.actionsList { position: absolute; right: 0; top: calc(100% + 6px); z-index: 6; min-width: 190px; padding: 4px; display: grid; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--panel); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+.actionsItem { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 12px; border: 0; border-radius: var(--r-control); background: none; color: var(--text); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.actionsItem:hover:not(:disabled), .actionsItem:focus-visible { background: var(--row-hover); }
+.actionsItem[data-checked] { color: var(--accent-hi); }
+.actionsItem:disabled { color: var(--muted); cursor: default; }
 .note { flex: none; color: var(--amber); font-size: var(--fs-xs); }
 .filesBtn { display: none; }
 .filesToggle { display: inline-flex; }
@@ -96,10 +101,8 @@
 }
 
 @media (max-width: 760px) {
-  .long { display: none; }
-  .short { display: inline; }
   .viewerBar { gap: 2px; padding-left: 8px; }
-  .viewerBar .reloadBtn { display: none; } /* no room for it beside Remove; a file that fails to open has its own Try again */
+  .note { display: none; }
   .studyFrame { height: calc(100dvh - 64px - 60px - 24px); gap: 6px; } /* the page strip is a bottom bar here */
   /* Phones are short on height: the active tab already names the section, so the big title and description go. */
   .page > header { margin-bottom: 8px; }

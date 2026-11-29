@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Button, EmptyState } from "@/core/ui";
 import { GearSpinner } from "@/core/ui/GearSpinner";
 import { ActionsMenu, type MenuAction } from "./ActionsMenu";
+import { TableView } from "./TableView";
 import { AskIcon, ExpandIcon, ShrinkIcon } from "./ReaderIcons";
 import { errorText, fileName, folderOf, openStudyFile, openUpload, type Passage, type StudyFile, type StudyKind, type StudySection } from "./study";
 import st from "./study.module.css";
@@ -15,6 +16,16 @@ const PdfReader = dynamic(() => import("./PdfReader").then((m) => m.PdfReader), 
   loading: () => (
     <div className={st.centre}>
       <GearSpinner label="Preparing the PDF…" />
+    </div>
+  ),
+});
+
+// The Markdown renderer (with KaTeX) is only fetched when the first .md file opens.
+const AskMarkdown = dynamic(() => import("./AskMarkdown").then((m) => m.AskMarkdown), {
+  ssr: false,
+  loading: () => (
+    <div className={st.centre}>
+      <GearSpinner label="Loading…" />
     </div>
   ),
 });
@@ -49,8 +60,8 @@ interface Props {
   onPassage: (passage: Passage) => void;
 }
 
-// A text or Markdown file, shown as plain text.
-function TextView({ url }: { url: string }) {
+// A text file shown as plain text; a Markdown file (.md) shown formatted, with tables and maths.
+function TextView({ url, markdown }: { url: string; markdown: boolean }) {
   const [body, setBody] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -65,12 +76,19 @@ function TextView({ url }: { url: string }) {
   }, [url]);
   if (failed) return <div className={st.centre}><p>The file couldn&apos;t be loaded. Try Reload.</p></div>;
   if (body === null) return <div className={st.centre}><GearSpinner label="Loading…" /></div>;
+  if (markdown) {
+    return (
+      <div className={st.mdView}>
+        <AskMarkdown text={body} />
+      </div>
+    );
+  }
   return <pre className={st.text}>{body}</pre>;
 }
 
 // The open file. The server copies it from GitHub into S3 the first time and gives a 15-minute link.
 // A PDF is drawn by pdf.js inside the app (phones can't show a PDF inside a page).
-// An image is shown as it is, a text file as plain text.
+// An image is shown as it is, a text file as plain text, a Markdown file formatted, a CSV or Excel file as a table.
 // A notebook is a page of its own, so its frame is sandboxed: scripts and the print window are allowed, nothing else.
 export function Viewer({ section, file, onOpened, onBrowse, onToggleFiles, full, onToggleFull, onRemove, onAsk, askOpen, onPages, onPage, onPassage }: Props) {
   const [state, setState] = useState<State>({ phase: "idle" });
@@ -112,7 +130,7 @@ export function Viewer({ section, file, onOpened, onBrowse, onToggleFiles, full,
   const actions: MenuAction[] = [];
   if (state.phase === "ready") {
     const url = state.url;
-    actions.push({ label: "Open in new tab", onSelect: () => window.open(url, "_blank", "noopener,noreferrer") });
+    if (state.kind !== "table") actions.push({ label: "Open in new tab", onSelect: () => window.open(url, "_blank", "noopener,noreferrer") });
   }
   if (state.phase === "ready" && state.kind === "notebook") {
     const url = state.url;
@@ -173,13 +191,15 @@ export function Viewer({ section, file, onOpened, onBrowse, onToggleFiles, full,
             <div className={st.imageWrap}>
               <img className={st.image} src={state.url} alt={file ? fileName(file.path) : ""} />
             </div>
+          ) : state.kind === "table" ? (
+            <TableView key={state.url} url={state.url} />
           ) : state.kind === "text" ? (
             file && file.sizeBytes > MAX_TEXT_BYTES ? (
               <div className={st.centre}>
                 <p>This file is too big to show here. Use New tab to read it.</p>
               </div>
             ) : (
-              <TextView key={state.url} url={state.url} />
+              <TextView key={state.url} url={state.url} markdown={/\.(md|markdown)$/i.test(file?.path ?? "")} />
             )
           ) : (
             <iframe

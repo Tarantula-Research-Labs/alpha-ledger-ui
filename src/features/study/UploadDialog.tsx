@@ -91,7 +91,7 @@ export function UploadDialog({ section, open, folders, onClose, onUploaded }: Pr
             </Button>
           </div>
           <input ref={input} type="file" multiple hidden accept={UPLOAD_ACCEPT} onChange={(e) => pick(e.target.files)} />
-          <p className={st.hint}>PDF, notebook (.ipynb), image (png, jpg, gif, webp), text (.txt, .md). Up to 100 MB each. Odd characters in a name become “_”.</p>
+          <p className={st.hint}>PDF, notebook (.ipynb), image (png, jpg, gif, webp), text (.txt, .md), table (.csv, .xlsx). Up to 100 MB each. Odd characters in a name become “_”.</p>
         </div>
         {picked.length > 0 && (
           <ul className={st.uploadList}>

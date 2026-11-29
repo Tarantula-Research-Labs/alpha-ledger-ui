@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError, apiRequest } from "@/core/api";
 import { useLedger } from "@/data/LedgerProvider";
 
-export type StudyKind = "pdf" | "notebook" | "image" | "text";
+export type StudyKind = "pdf" | "notebook" | "image" | "text" | "table";
 export type StudySection = "mscfe" | "machine-learning" | "deep-learning" | "quantitative-research";
 
 // The Study sections. To add one: one line here, plus its page under app/(hub)/study.
@@ -50,7 +50,7 @@ export interface SyncResult {
 }
 
 export interface OpenedFile {
-  /** A 15-minute link to the PDF, image or text file, or to the notebook's HTML page. */
+  /** A 15-minute link to the PDF, image or text file, to the notebook's HTML page, or to a table's rows (JSON). */
   url: string;
   kind: StudyKind;
 }
@@ -118,7 +118,7 @@ export async function openStudyFile(path: string): Promise<OpenedFile> {
 /* ---------- Uploads ---------- */
 
 export const MAX_UPLOAD_BYTES = 100_000_000;
-const UPLOAD_TYPES = [".pdf", ".ipynb", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".txt", ".md"];
+const UPLOAD_TYPES = [".pdf", ".ipynb", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".txt", ".md", ".csv", ".xlsx"];
 export const UPLOAD_ACCEPT = UPLOAD_TYPES.join(",");
 
 /** The file's name as the server accepts it: other characters become "_", and it is kept to 120 characters. */
@@ -137,7 +137,7 @@ export async function uploadStudyFile(section: StudySection, folder: string, fil
   const filename = studyName(file.name);
   const dot = filename.lastIndexOf(".");
   if (dot < 1 || !UPLOAD_TYPES.includes(filename.slice(dot).toLowerCase())) {
-    throw new ApiError(400, "Only PDF, notebook (.ipynb), image (png, jpg, gif, webp) and text (.txt, .md) files can be uploaded.");
+    throw new ApiError(400, "Only PDF, notebook (.ipynb), image (png, jpg, gif, webp), text (.txt, .md) and table (.csv, .xlsx) files can be uploaded.");
   }
   if (file.size === 0) throw new ApiError(400, "The file is empty.");
   if (file.size > MAX_UPLOAD_BYTES) throw new ApiError(413, "That file is over the 100 MB limit.");

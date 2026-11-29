@@ -5,7 +5,7 @@ import { inputClass } from "@/core/ui";
 import { buildFolders, fileName, startOpen, type Folder, type StudyFile } from "./study";
 import st from "./study.module.css";
 
-const KIND_LABEL = { pdf: "PDF", notebook: "NB", image: "IMG", text: "TXT" } as const;
+const KIND_LABEL = { pdf: "PDF", notebook: "NB", image: "IMG", text: "TXT", table: "TBL" } as const;
 
 interface BranchProps {
   folder: Folder;

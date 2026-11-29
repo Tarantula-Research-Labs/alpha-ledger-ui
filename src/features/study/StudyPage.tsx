@@ -161,7 +161,7 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
     <div className={st.page}>
       <PageHeader
         title={section.label}
-        sub={section.hasRepo ? "Course PDFs and notebooks from your GitHub repo, and files you upload. Sync after you push new material." : "Files you upload: PDFs, notebooks, images and text."}
+        sub={section.hasRepo ? "Course files from your GitHub repo (PDFs, notebooks, Markdown, CSV, Excel), and files you upload. Sync after you push new material." : "Files you upload: PDFs, notebooks, images, text, CSV and Excel."}
         actions={actions}
       />
       <ServerGate>
@@ -173,11 +173,11 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
           </EmptyState>
         ) : neverSynced ? (
           <EmptyState title="Sync to load your course files" action={<Button variant="primary" onClick={() => void sync()} disabled={syncing}>{syncing ? "Syncing…" : "Sync now"}</Button>}>
-            <p>The server reads your GitHub repo once and lists its PDFs and notebooks here. You can also upload your own files.</p>
+            <p>The server reads your GitHub repo once and lists its PDFs, notebooks, Markdown, CSV and Excel files here. You can also upload your own files.</p>
           </EmptyState>
         ) : empty ? (
           <EmptyState title="No files yet" action={<Button variant="primary" onClick={() => setUploadOpen(true)}>Upload a file</Button>}>
-            <p>Upload PDFs, notebooks, images or text files and read them here.</p>
+            <p>Upload PDFs, notebooks, images, text, CSV or Excel files and read them here.</p>
           </EmptyState>
         ) : (
           <div ref={layoutRef} className={st.layout} data-full={full || undefined} data-ask={askOpen || undefined} data-tree-folded={treeFolded || undefined}>

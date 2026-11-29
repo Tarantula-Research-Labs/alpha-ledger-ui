@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Button, EmptyState } from "@/core/ui";
 import { GearSpinner } from "@/core/ui/GearSpinner";
 import { ActionsMenu, type MenuAction } from "./ActionsMenu";
+import { AskIcon, ExpandIcon, ShrinkIcon } from "./ReaderIcons";
 import { errorText, fileName, folderOf, openStudyFile, openUpload, type Passage, type StudyFile, type StudyKind, type StudySection } from "./study";
 import st from "./study.module.css";
 
@@ -107,13 +108,12 @@ export function Viewer({ section, file, onOpened, onBrowse, onToggleFiles, full,
     }
   }, [isPdf, state, onPages, onPage]);
 
-  // The bar holds only the Files button, the title and this list. "Download PDF" opens the notebook in a new tab, where the page starts printing.
-  const actions: MenuAction[] = [{ label: "Ask", onSelect: onAsk, checked: askOpen }];
+  // The bar holds the Files button, the title, the Ask and Full screen icons, and this list of the rest. "Download PDF" opens the notebook in a new tab, where the page starts printing.
+  const actions: MenuAction[] = [];
   if (state.phase === "ready") {
     const url = state.url;
     actions.push({ label: "Open in new tab", onSelect: () => window.open(url, "_blank", "noopener,noreferrer") });
   }
-  actions.push({ label: full ? "Exit full screen" : "Full screen", onSelect: onToggleFull });
   if (state.phase === "ready" && state.kind === "notebook") {
     const url = state.url;
     actions.push({ label: "Download PDF", onSelect: () => window.open(`${url}#print`, "_blank", "noopener,noreferrer") });
@@ -138,6 +138,12 @@ export function Viewer({ section, file, onOpened, onBrowse, onToggleFiles, full,
           )}
         </div>
         {file?.badge === "updated" && <span className={st.note}>Updated on GitHub</span>}
+        <Button variant="quiet" className={st.iconBtn} onClick={onAsk} aria-pressed={askOpen} aria-label="Ask Gemini" title="Ask Gemini">
+          <AskIcon />
+        </Button>
+        <Button variant="quiet" className={st.iconBtn} onClick={onToggleFull} aria-pressed={full} aria-label={full ? "Exit full screen" : "Full screen"} title={full ? "Exit full screen" : "Full screen"}>
+          {full ? <ShrinkIcon /> : <ExpandIcon />}
+        </Button>
         <ActionsMenu actions={actions} />
       </div>
       <div className={st.frameWrap}>

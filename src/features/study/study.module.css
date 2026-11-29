@@ -72,12 +72,14 @@
 .viewerBar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--line); }
 .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
 .crumb { color: var(--muted); }
-/* The actions list at the right end of the reader bar. */
+/* Icon buttons in the reader bar (Ask, Full screen, the ▾ list). A pressed one (the open Ask panel, full screen) is lit. */
+.iconBtn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; }
+.iconBtn[aria-pressed="true"] { background: var(--nav-active-bg); color: var(--text); }
+/* The actions list under the ▾ button. */
 .actions { position: relative; flex: none; }
 .actionsList { position: absolute; right: 0; top: calc(100% + 6px); z-index: 6; min-width: 190px; padding: 4px; display: grid; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--panel); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
 .actionsItem { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 12px; border: 0; border-radius: var(--r-control); background: none; color: var(--text); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 .actionsItem:hover:not(:disabled), .actionsItem:focus-visible { background: var(--row-hover); }
-.actionsItem[data-checked] { color: var(--accent-hi); }
 .actionsItem:disabled { color: var(--muted); cursor: default; }
 .note { flex: none; color: var(--amber); font-size: var(--fs-xs); }
 .filesBtn { display: none; }

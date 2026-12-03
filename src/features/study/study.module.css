@@ -67,6 +67,28 @@
 .badge[data-badge="new"] { color: var(--green); }
 .badge[data-badge="updated"] { color: var(--amber); }
 
+/* The file list's own box inside the side panel (hidden behind the Contents tab). */
+.sideBody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sideBody[hidden] { display: none; }
+
+/* Files | Contents tabs above the list, while a PDF is open. */
+.tabs { flex: none; display: flex; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--line); }
+.tab { padding: 6px 12px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.tab:hover, .tab:focus-visible { color: var(--text); }
+.tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--text); font-weight: 500; }
+
+/* The PDF's table of contents. */
+.tocRow { display: flex; align-items: flex-start; gap: 2px; border-radius: 6px; }
+.tocRow:hover { background: var(--row-hover); }
+.tocRow[data-current] { background: var(--row-selected); }
+.tocChevron { flex: none; width: 22px; height: 28px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 15px; line-height: 28px; text-align: center; cursor: pointer; transition: transform 0.12s; }
+span.tocChevron { cursor: default; }
+.tocChevron[data-open] { transform: rotate(90deg); }
+.tocTitle { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8px; padding: 5px 8px 5px 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--fs-sm); line-height: 1.35; text-align: left; cursor: pointer; }
+.tocTitle:disabled { color: var(--muted); cursor: default; }
+.tocText { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tocPage { flex: none; color: var(--muted); font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.6; }
+
 /* ---------- Reader ---------- */
 .viewer { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--panel); overflow: hidden; }
 .viewerBar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--line); }

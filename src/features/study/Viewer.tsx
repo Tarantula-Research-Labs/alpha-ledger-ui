@@ -7,7 +7,7 @@ import { GearSpinner } from "@/core/ui/GearSpinner";
 import { ActionsMenu, type MenuAction } from "./ActionsMenu";
 import { TableView } from "./TableView";
 import { AskIcon, ExpandIcon, ShrinkIcon } from "./ReaderIcons";
-import { errorText, fileName, folderOf, openStudyFile, openUpload, type Passage, type StudyFile, type StudyKind, type StudySection } from "./study";
+import { errorText, fileName, folderOf, openStudyFile, openUpload, type OutlineItem, type Passage, type StudyFile, type StudyKind, type StudySection } from "./study";
 import st from "./study.module.css";
 
 // pdf.js is big: it is only fetched when the first PDF opens.
@@ -56,6 +56,10 @@ interface Props {
   onPages: (pages: number | null) => void;
   /** Told which page of the open PDF is showing (null when no PDF is open). */
   onPage: (page: number | null) => void;
+  /** Told the open PDF's table of contents (an empty list when it has none; null while it is being read or when no PDF is open). */
+  onOutline: (outline: OutlineItem[] | null) => void;
+  /** A page to go to in the open PDF (each request has its own n). */
+  jump: { page: number; n: number } | null;
   /** A passage selected in the PDF, to ask about. */
   onPassage: (passage: Passage) => void;
 }
@@ -90,7 +94,7 @@ function TextView({ url, markdown }: { url: string; markdown: boolean }) {
 // A PDF is drawn by pdf.js inside the app (phones can't show a PDF inside a page).
 // An image is shown as it is, a text file as plain text, a Markdown file formatted, a CSV or Excel file as a table.
 // A notebook is a page of its own, so its frame is sandboxed: scripts and the print window are allowed, nothing else.
-export function Viewer({ section, file, onOpened, onBrowse, onToggleFiles, full, onToggleFull, onRemove, onAsk, askOpen, onPages, onPage, onPassage }: Props) {
+export function Viewer({ section, file, onOpened, onBrowse, onToggleFiles, full, onToggleFull, onRemove, onAsk, askOpen, onPages, onPage, onOutline, jump, onPassage }: Props) {
   const [state, setState] = useState<State>({ phase: "idle" });
   const [tick, setTick] = useState(0); // Reload: ask the server again for a fresh link
   const path = file?.path ?? null;
@@ -123,8 +127,9 @@ export function Viewer({ section, file, onOpened, onBrowse, onToggleFiles, full,
     if (!isPdf) {
       onPages(null);
       onPage(null);
+      onOutline(null);
     }
-  }, [isPdf, state, onPages, onPage]);
+  }, [isPdf, state, onPages, onPage, onOutline]);
 
   // The bar holds the Files button, the title, the Ask and Full screen icons, and this list of the rest. "Download PDF" opens the notebook in a new tab, where the page starts printing.
   const actions: MenuAction[] = [];
@@ -186,7 +191,7 @@ export function Viewer({ section, file, onOpened, onBrowse, onToggleFiles, full,
         )}
         {state.phase === "ready" &&
           (state.kind === "pdf" ? (
-            <PdfReader key={state.url} url={state.url} onPages={onPages} onPage={onPage} onPassage={onPassage} />
+            <PdfReader key={state.url} url={state.url} jump={jump} onPages={onPages} onPage={onPage} onOutline={onOutline} onPassage={onPassage} />
           ) : state.kind === "image" ? (
             <div className={st.imageWrap}>
               <img className={st.image} src={state.url} alt={file ? fileName(file.path) : ""} />

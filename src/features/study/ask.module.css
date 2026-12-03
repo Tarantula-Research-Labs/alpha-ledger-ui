@@ -38,6 +38,9 @@
 .md p, .md ul, .md ol, .md blockquote, .md pre, .md table { margin: 0 0 0.8em; }
 .md ul, .md ol { padding-left: 1.4em; }
 .md a { color: var(--accent); }
+/* A page named in an answer: a small button that takes the reader there. */
+.pageChip { display: inline-block; margin: 0 1px; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--accent-soft); color: var(--accent); font: inherit; font-size: 0.85em; line-height: 1.6; cursor: pointer; }
+.pageChip:hover, .pageChip:focus-visible { border-color: var(--accent); }
 .md code { font-family: var(--font-mono); font-size: 0.92em; padding: 1px 4px; border-radius: 4px; background: var(--row-hover); }
 .md pre { padding: 10px 12px; border-radius: 8px; background: var(--row-hover); overflow-x: auto; }
 .md pre code { padding: 0; background: none; }

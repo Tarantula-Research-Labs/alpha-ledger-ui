@@ -29,6 +29,8 @@ interface Props {
   pages: number | null;
   /** The page showing in the open PDF; it goes along with every question. */
   page: number | null;
+  /** A page named in an answer was clicked: take the reader there (PDFs only). */
+  onGoToPage: (page: number) => void;
   /** A passage selected in the PDF; the next question is about it. */
   passage: Passage | null;
   onPassageDone: () => void;
@@ -36,7 +38,7 @@ interface Props {
 }
 
 // Ask Gemini about the open file. The conversation is saved on the server, one per file, and comes back when you reopen it.
-export function AskPanel({ section, file, pages, page, passage, onPassageDone, onClose }: Props) {
+export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPassageDone, onClose }: Props) {
   const target = file ? askTargetOf(section, file) : null;
   const key = target ? `${target.section}|${target.source}|${target.path}` : null;
   const keyRef = useRef(key);
@@ -219,7 +221,7 @@ export function AskPanel({ section, file, pages, page, passage, onPassageDone, o
                 </div>
               ) : (
                 <div key={i} className={a.model}>
-                  <AskMarkdown text={m.text} />
+                  <AskMarkdown text={m.text} onPage={isPdf ? onGoToPage : undefined} />
                   {m.model && <p className={a.by}>{modelLabel(m.model)}</p>}
                   {m.sig !== shown.sig && <p className={a.note}>About an older version of this file.</p>}
                   {m.fallback && <p className={a.note}>A lite model answered because the main models were busy or too slow.</p>}

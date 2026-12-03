@@ -7,13 +7,15 @@ import { Button, Dialog, EmptyState, PageHeader } from "@/core/ui";
 import { GearSpinner } from "@/core/ui/GearSpinner";
 import { ServerGate } from "@/features/experiments/ServerGate";
 import { AskPanel } from "./AskPanel";
+import { Contents } from "./Contents";
 import { FileTree } from "./FileTree";
-import { useSavedFlag } from "./savedFlag";
+import { useSavedChoice, useSavedFlag } from "./savedFlag";
 import { UploadDialog } from "./UploadDialog";
 import { Viewer } from "./Viewer";
-import { errorText, folderOf, removeUpload, STUDY_SECTIONS, syncStudy, useStudyFiles, type Passage, type StudyFile, type StudySection, type SyncResult } from "./study";
+import { errorText, folderOf, removeUpload, STUDY_SECTIONS, syncStudy, useStudyFiles, type OutlineItem, type Passage, type StudyFile, type StudySection, type SyncResult } from "./study";
 import st from "./study.module.css";
 
+const SIDE_TABS = ["files", "contents"] as const;
 const plural = (n: number, word: string) => `${n} ${word}`;
 const summary = (r: SyncResult) =>
   r.firstSync ? `${plural(r.total, "files")} found` : `${plural(r.new, "new")}, ${plural(r.updated, "updated")}, ${plural(r.removed, "removed")}`;
@@ -38,6 +40,9 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
   const [askOpen, setAskOpen] = useState(false);
   const [pages, setPages] = useState<number | null>(null); // pages of the open PDF, for the Ask panel
   const [page, setPage] = useState<number | null>(null); // the page showing in the open PDF
+  const [outline, setOutline] = useState<OutlineItem[] | null>(null); // the open PDF's table of contents (null: none open, or still being read)
+  const [jump, setJump] = useState<{ page: number; n: number } | null>(null); // a page the reader is asked to go to
+  const [sideTab, setSideTab] = useSavedChoice("study.sideTab", SIDE_TABS); // the last tab chosen above the list, remembered on this browser
   const [passage, setPassage] = useState<Passage | null>(null); // text selected in the PDF, waiting to be asked about
   const [removing, setRemoving] = useState<StudyFile | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
@@ -50,6 +55,7 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
 
   // A selected passage belongs to the file it was taken from.
   useEffect(() => setPassage(null), [selected]);
+  useEffect(() => setJump(null), [selected]);
 
   // Leaving the browser's own full screen (Esc, the phone's back gesture) also leaves ours.
   useEffect(() => {
@@ -86,6 +92,13 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
       setTreeOpen((o) => !o);
     } else setTreeFolded(!treeFolded);
   }
+
+  // Go to a page of the open PDF. A panel that covers the reader (the file list on narrow screens, the Ask panel below 1400px) gets out of the way.
+  const goToPage = useCallback((n: number) => {
+    setJump({ page: n, n: Date.now() });
+    if (window.matchMedia("(max-width: 1100px)").matches) setTreeOpen(false);
+    if (window.matchMedia("(max-width: 1399px)").matches) setAskOpen(false);
+  }, []);
 
   async function sync() {
     setSyncing(true);
@@ -134,6 +147,9 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
   }
 
   const file = tree?.files.find((f) => f.path === selected) ?? null;
+  // While a PDF is open (and its bookmarks have been read) the list has two tabs. The table of contents shows by default when the PDF has one.
+  const showTabs = file?.kind === "pdf" && outline !== null;
+  const tab = showTabs && (sideTab === "contents" || (sideTab === null && outline.length > 0)) ? "contents" : "files";
   const empty = tree !== null && tree.files.length === 0;
   const neverSynced = section.hasRepo && empty && tree.lastSyncedAt === null;
   // The folders already used by uploads, offered when you type a folder name.
@@ -196,7 +212,27 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
               ›
             </button>
             <aside className={st.treePane} data-open={treeOpen || undefined} aria-label="Course files">
-              <FileTree files={tree?.files ?? []} selected={selected} onSelect={select} onFold={() => setTreeFolded(true)} />
+              {showTabs && (
+                <div className={st.tabs} role="tablist" aria-label="Side panel">
+                  <button type="button" role="tab" className={st.tab} aria-selected={tab === "files"} onClick={() => setSideTab("files")}>
+                    Files
+                  </button>
+                  <button type="button" role="tab" className={st.tab} aria-selected={tab === "contents"} onClick={() => setSideTab("contents")}>
+                    Contents
+                  </button>
+                </div>
+              )}
+              {tab === "contents" && outline ? (
+                outline.length > 0 ? (
+                  <Contents items={outline} page={page} onPick={goToPage} onFold={() => setTreeFolded(true)} />
+                ) : (
+                  <p className={st.none}>This PDF has no table of contents.</p>
+                )
+              ) : null}
+              {/* The list stays in place behind the Contents tab, so its open folders and search are still there on coming back. */}
+              <div className={st.sideBody} hidden={tab === "contents" && outline !== null}>
+                <FileTree files={tree?.files ?? []} selected={selected} onSelect={select} onFold={() => setTreeFolded(true)} />
+              </div>
             </aside>
             <Viewer
               section={section.id}
@@ -217,13 +253,15 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
               askOpen={askOpen}
               onPages={setPages}
               onPage={setPage}
+              onOutline={setOutline}
+              jump={jump}
               onPassage={(p) => {
                 setPassage(p);
                 setTreeOpen(false);
                 setAskOpen(true);
               }}
             />
-            {askOpen && <AskPanel section={section.id} file={file} pages={pages} page={page} passage={passage} onPassageDone={() => setPassage(null)} onClose={() => setAskOpen(false)} />}
+            {askOpen && <AskPanel section={section.id} file={file} pages={pages} page={page} onGoToPage={goToPage} passage={passage} onPassageDone={() => setPassage(null)} onClose={() => setAskOpen(false)} />}
           </div>
         )}
       </ServerGate>

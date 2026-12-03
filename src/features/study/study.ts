@@ -200,6 +200,13 @@ export interface ChatMessage {
 }
 
 /** A passage selected in the PDF, and the page it is on. */
+/** One entry of a PDF's own table of contents (its bookmarks). `page` is null for an entry that doesn't point to a page. */
+export interface OutlineItem {
+  title: string;
+  page: number | null;
+  items: OutlineItem[];
+}
+
 export interface Passage {
   text: string;
   page: number;

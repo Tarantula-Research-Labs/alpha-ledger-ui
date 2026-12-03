@@ -1,19 +1,30 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { formatDate } from "@/core/format";
 import { Button, CodeBlock, Dialog, Field, Panel, inputClass } from "@/core/ui";
-import { createNote, errorText, hideNote, useDriveNotes, type DriveNote } from "./drive";
+import { createNote, errorText, hideNote, updateNote, useDriveNotes, type DriveNote } from "./drive";
 import { Markdown } from "./Markdown";
 import d from "./drive.module.css";
 
-function NewNoteDialog({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
+// New note, or edit an existing one when `note` is given (fields start filled in).
+function NoteDialog({ open, note, onClose, onSaved }: { open: boolean; note?: DriveNote; onClose: () => void; onSaved: () => void }) {
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<"code" | "markdown">("code");
   const [language, setLanguage] = useState("python");
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (open && note) {
+      setTitle(note.title);
+      setKind(note.kind);
+      setLanguage(note.language || "python");
+      setBody(note.body);
+      setError(null);
+    }
+  }, [open, note]);
 
   function close() {
     setTitle("");
@@ -28,7 +39,9 @@ function NewNoteDialog({ open, onClose, onSaved }: { open: boolean; onClose: () 
     e.preventDefault();
     setBusy(true);
     try {
-      await createNote({ title: title.trim(), kind, language: kind === "code" ? language.trim() : "", body });
+      const fields = { title: title.trim(), kind, language: kind === "code" ? language.trim() : "", body };
+      if (note) await updateNote(note.id, fields);
+      else await createNote(fields);
       onSaved();
       close();
     } catch (err) {
@@ -39,7 +52,7 @@ function NewNoteDialog({ open, onClose, onSaved }: { open: boolean; onClose: () 
   }
 
   return (
-    <Dialog open={open} onClose={close} title="New note" wide>
+    <Dialog open={open} onClose={close} title={note ? "Edit note" : "New note"} wide>
       <form onSubmit={submit}>
         <Field label="Title" id="note-title" error={error}>
           <input id="note-title" className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} required />
@@ -73,7 +86,7 @@ function NewNoteDialog({ open, onClose, onSaved }: { open: boolean; onClose: () 
             Cancel
           </Button>
           <Button type="submit" variant="primary" disabled={busy}>
-            {busy ? "Saving…" : "Save note"}
+            {busy ? "Saving…" : note ? "Save changes" : "Save note"}
           </Button>
         </div>
       </form>
@@ -81,7 +94,7 @@ function NewNoteDialog({ open, onClose, onSaved }: { open: boolean; onClose: () 
   );
 }
 
-function NoteCard({ note, onHidden }: { note: DriveNote; onHidden: () => void }) {
+function NoteCard({ note, onHidden, onEdit }: { note: DriveNote; onHidden: () => void; onEdit: () => void }) {
   const [busy, setBusy] = useState(false);
   async function remove() {
     if (!window.confirm(`Delete “${note.title}”?`)) return;
@@ -99,7 +112,13 @@ function NoteCard({ note, onHidden }: { note: DriveNote; onHidden: () => void })
       title={note.title}
       actions={
         <>
-          <span className={d.meta}>{formatDate(note.createdAt)}</span>
+          <span className={d.meta}>
+            {formatDate(note.createdAt)}
+            {note.updatedAt && ` · edited ${formatDate(note.updatedAt)}`}
+          </span>
+          <Button variant="quiet" onClick={onEdit} disabled={busy}>
+            Edit
+          </Button>
           <Button variant="quiet" onClick={() => void remove()} disabled={busy}>
             {busy ? "Deleting…" : "Delete"}
           </Button>
@@ -114,6 +133,7 @@ function NoteCard({ note, onHidden }: { note: DriveNote; onHidden: () => void })
 export function DriveNotes() {
   const { items: notes, loading, error, refresh } = useDriveNotes();
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<DriveNote | null>(null);
 
   return (
     <div className={d.stack}>
@@ -130,9 +150,10 @@ export function DriveNotes() {
       ) : !loading && notes.length === 0 ? (
         <p className={d.empty}>No notes yet. Use New note to save a note or a code snippet.</p>
       ) : (
-        notes.map((n) => <NoteCard key={n.id} note={n} onHidden={() => void refresh()} />)
+        notes.map((n) => <NoteCard key={n.id} note={n} onHidden={() => void refresh()} onEdit={() => setEditing(n)} />)
       )}
-      <NewNoteDialog open={creating} onClose={() => setCreating(false)} onSaved={() => void refresh()} />
+      <NoteDialog open={creating} onClose={() => setCreating(false)} onSaved={() => void refresh()} />
+      <NoteDialog open={!!editing} note={editing ?? undefined} onClose={() => setEditing(null)} onSaved={() => void refresh()} />
     </div>
   );
 }

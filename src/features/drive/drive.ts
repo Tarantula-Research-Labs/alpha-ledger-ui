@@ -23,6 +23,7 @@ export interface DriveNote {
   language: string;
   body: string;
   createdAt: string;
+  updatedAt: string | null;
 }
 
 interface ServerFile {
@@ -42,6 +43,7 @@ interface ServerNote {
   language: string;
   body: string;
   created_at: string;
+  updated_at?: string | null;
 }
 
 const toFile = (f: ServerFile): DriveFile => ({
@@ -61,6 +63,7 @@ const toNote = (n: ServerNote): DriveNote => ({
   language: n.language,
   body: n.body,
   createdAt: n.created_at,
+  updatedAt: n.updated_at ?? null,
 });
 
 export const errorText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
@@ -117,6 +120,10 @@ export async function deleteDriveFile(f: DriveFile): Promise<void> {
 
 export async function createNote(note: { title: string; kind: "code" | "markdown"; language: string; body: string }): Promise<void> {
   await apiRequest("/drive/notes", { method: "POST", body: JSON.stringify(note) });
+}
+
+export async function updateNote(id: number, note: { title: string; kind: "code" | "markdown"; language: string; body: string }): Promise<void> {
+  await apiRequest(`/drive/notes/${id}`, { method: "PUT", body: JSON.stringify(note) });
 }
 
 export async function hideNote(id: number): Promise<void> {

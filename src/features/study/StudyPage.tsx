@@ -66,15 +66,26 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
 
-  // Full screen: the reader area covers the page. Where the browser allows it (Android, desktop), it also hides the
-  // address bar; iPhones and iPads don't allow that, so there the page's own covering is all you get.
+  // Esc leaves a window-sized full screen (the browser's own full screen handles Esc itself). A menu or dialog that is open takes the Esc first.
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !document.fullscreenElement && !document.querySelector('[role="menu"], [role="dialog"], dialog[open]')) setFull(false);
+    };
+    window.addEventListener("keydown", onKey, true); // captured, so it looks before the menu or dialog closes itself
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [full]);
+
+  // Full screen: the reader area covers the page. On a touch device (phone, tablet) it also asks the browser for its own full screen,
+  // which hides the address bar (iPhones and iPads don't allow that, so there the page's own covering is all you get). On a computer it
+  // only fills the browser window, so the window can still be snapped or split beside another one.
   function toggleFull() {
     if (full) {
       setFull(false);
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
     } else {
       setFull(true);
-      void layoutRef.current?.requestFullscreen?.().catch(() => {});
+      if (window.matchMedia("(pointer: coarse)").matches) void layoutRef.current?.requestFullscreen?.().catch(() => {});
     }
   }
 

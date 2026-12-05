@@ -1,19 +1,20 @@
 "use client";
 
-// The public page behind a share link: no sign-in, read-only, one frozen path and nothing else.
+// The public page behind a share link: no sign-in, read-only, one frozen path (or custom dashboard) and nothing else.
 // The small "is this link still valid?" check is asked every time; the frozen results are kept by the browser.
 import { useEffect, useState } from "react";
 import { ApiError, apiRequest } from "@/core/api";
 import { formatDate } from "@/core/format";
 import { GearSpinner } from "@/core/ui/GearSpinner";
 import { LedgerLogo } from "@/core/ui/LedgerMark";
+import { SharedDashboard } from "@/features/dashboards/SharedDashboard";
 import type { Snapshot } from "@/features/results/data";
 import { ResultsView } from "@/features/results/ResultsView";
 import type { PathConfig } from "@/features/results/types";
 import type { ShareMeta } from "./shareApi";
 import s from "./share.module.css";
 
-type PublicMeta = Pick<ShareMeta, "experiment" | "section" | "path_id" | "path_title" | "created_at" | "expires_at" | "version">;
+type PublicMeta = Pick<ShareMeta, "experiment" | "section" | "path_id" | "path_title" | "created_at" | "expires_at" | "version" | "kind" | "title">;
 
 export function SharePage({ code, resolvePath }: { code: string; resolvePath: (section: string, pathId: string) => PathConfig | undefined }) {
   const [meta, setMeta] = useState<PublicMeta | null>(null);
@@ -27,6 +28,7 @@ export function SharePage({ code, resolvePath }: { code: string; resolvePath: (s
         const m = await apiRequest<PublicMeta>(`/share/${code}?part=meta`);
         if (!live) return;
         setMeta(m);
+        if (m.kind === "dashboard") return; // the dashboard view loads its own data
         const d = await apiRequest<Snapshot>(`/share/${code}?part=data&v=${m.version}`, { cache: "default" });
         if (live) setData(d);
       } catch (e) {
@@ -57,6 +59,13 @@ export function SharePage({ code, resolvePath }: { code: string; resolvePath: (s
             <h1>This link isn&apos;t available</h1>
             <p>{error}</p>
           </div>
+        ) : meta?.kind === "dashboard" ? (
+          <>
+            <p className={s.context}>
+              {meta.title} · {meta.experiment} · {meta.section.replace(/_/g, " ")} · v{meta.version}
+            </p>
+            <SharedDashboard code={code} version={meta.version} />
+          </>
         ) : !meta || !data ? (
           <GearSpinner label="Loading the report…" />
         ) : !path ? (

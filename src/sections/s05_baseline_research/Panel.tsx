@@ -1,9 +1,11 @@
 "use client";
 
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { formatDate } from "@/core/format";
 import type { SectionPanelProps } from "@/core/sections";
 import { Button, Panel, StatTiles, type Stat } from "@/core/ui";
+import { confirmLeaveDashboard, DashboardsHome } from "@/features/dashboards/DashboardsHome";
 import { SectionHeader } from "@/features/experiments/SectionHeader";
 import { CodeSteps, type CodeStep } from "@/features/files/CodeSteps";
 import { formatBytes, useSectionFiles } from "@/features/files/files";
@@ -35,22 +37,53 @@ function steps(experiment: string): CodeStep[] {
 
 type View = "dashboard" | "files";
 
-// Baseline Research has two views, switched with one button:
+const bar = { display: "flex", justifyContent: "flex-end", gap: 8, marginBottom: 12 } as const;
+
+// Baseline Research has three views:
 //   Dashboard: the results read from the pushed MLflow zips, full width, nothing else on the page.
+//   Dashboards: custom dashboards (features/dashboards), kept in the address (?view=dashboards&dash=<id>).
 //   Files & code: the usual section page (title, drafts, saved files, notebook steps).
 export function BaselineResearchPanel({ experiment, section, sections }: SectionPanelProps) {
   const { files, loading, error, refresh } = useSectionFiles(experiment, FOLDER);
-  const [chosenView, setView] = useState<View | null>(null);
+  const [chosenView, setChosenView] = useState<View | null>(null);
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
 
   const done = files.filter((f) => f.status === "complete");
   const hasResults = BASELINE_PATHS.some((p) => p.source && done.some((f) => f.file === p.source?.zip));
   // Open on the dashboard once a path's zip has been pushed, otherwise on Files & code.
   const view: View = chosenView ?? (hasResults ? "dashboard" : "files");
 
+  const openDashboards = (id: string | null, replace = false) => {
+    const q = new URLSearchParams({ view: "dashboards" });
+    if (id) q.set("dash", id);
+    (replace ? router.replace : router.push)(`${pathname}?${q}`, { scroll: false });
+  };
+  const setView = (v: View) => {
+    if (!confirmLeaveDashboard()) return;
+    setChosenView(v);
+    if (params.get("view")) router.push(pathname, { scroll: false });
+  };
+  const dashboardsButton = <Button onClick={() => openDashboards(null)}>Dashboards</Button>;
+
+  if (params.get("view") === "dashboards") {
+    return (
+      <div data-wide-page>
+        <div style={bar}>
+          <Button onClick={() => setView("dashboard")}>Dashboard</Button>
+          <Button onClick={() => setView("files")}>Files &amp; code ›</Button>
+        </div>
+        <DashboardsHome experiment={experiment} section={FOLDER} openId={params.get("dash")} onOpen={openDashboards} />
+      </div>
+    );
+  }
+
   if (view === "dashboard") {
     return (
       <div data-wide-page>
-        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
+        <div style={bar}>
+          {dashboardsButton}
           <Button onClick={() => setView("files")}>Files &amp; code ›</Button>
         </div>
         <ResultsView experiment={experiment} section={FOLDER} paths={BASELINE_PATHS} />
@@ -78,9 +111,12 @@ export function BaselineResearchPanel({ experiment, section, sections }: Section
           section={section}
           sections={sections}
           actions={
-            <Button variant="primary" onClick={() => setView("dashboard")}>
-              Dashboard ›
-            </Button>
+            <>
+              {dashboardsButton}
+              <Button variant="primary" onClick={() => setView("dashboard")}>
+                Dashboard ›
+              </Button>
+            </>
           }
         />
       )}

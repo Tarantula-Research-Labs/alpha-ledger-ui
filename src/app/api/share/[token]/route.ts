@@ -1,8 +1,10 @@
 // Public door for share links: no sign-in. Reads the frozen copy straight from S3, so it works with the server off.
 //   ?part=meta  → is the link valid? (never cached)  → 410 when revoked or expired
 //   ?part=data  → the frozen results (the browser keeps them; they never change)
+//   ?part=results → a custom dashboard's computed data: a 15-minute S3 link (it can be larger than this route may send)
 // Uses the web app's AWS user, which may read only _shares/* in the bucket. Its keys stay on the web app's server side.
 import { GetObjectCommand, NoSuchKey, S3Client } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { NextResponse, type NextRequest } from "next/server";
 
 const BUCKET = process.env.SHARES_BUCKET ?? "quantitative-research-application";
@@ -47,8 +49,16 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
         headers: { "content-type": "application/json", "cache-control": "private, max-age=31536000, immutable" },
       });
     }
-    const { experiment, section, path_id, path_title, created_at, expires_at, version } = meta;
-    return NextResponse.json({ experiment, section, path_id, path_title, created_at, expires_at, version }, { headers: { "cache-control": "no-store" } });
+    if (req.nextUrl.searchParams.get("part") === "results") {
+      if (meta.kind !== "dashboard") return fail(404, "share_not_found", "This link has no dashboard data.");
+      const url = await getSignedUrl(s3(), new GetObjectCommand({ Bucket: BUCKET, Key: `_shares/${token}/results.json` }), { expiresIn: 900 });
+      return NextResponse.json({ url }, { headers: { "cache-control": "no-store" } });
+    }
+    const { experiment, section, path_id, path_title, created_at, expires_at, version, kind, title } = meta;
+    return NextResponse.json(
+      { experiment, section, path_id, path_title, created_at, expires_at, version, kind, title },
+      { headers: { "cache-control": "no-store" } },
+    );
   } catch {
     return fail(502, "storage_error", "The report couldn't be read right now. Try again in a moment.");
   }

@@ -1,9 +1,12 @@
-// Share links for a research path. Creating, listing and revoking go through the server (signed in);
+// Share links for a research path or a custom dashboard. Creating, listing and revoking go through the server (signed in);
 // the public page reads the frozen copy through /api/share/<code>, which needs no sign-in.
 import { apiRequest } from "@/core/api";
 
 export interface ShareMeta {
   code: string;
+  kind?: "dashboard"; // absent for a research path
+  dashboard_id?: string;
+  title?: string;
   experiment: string;
   section: string;
   path_id: string;
@@ -30,6 +33,16 @@ export interface CreateShareBody {
 }
 
 export const createShare = (body: CreateShareBody) => apiRequest<ShareMeta>("/shares", { method: "POST", body: JSON.stringify(body) });
+export interface CreateDashboardShareBody {
+  experiment: string;
+  section: string;
+  dashboard_id: string;
+  version: number;
+  days: number;
+}
+
+export const createDashboardShare = (body: CreateDashboardShareBody) =>
+  apiRequest<ShareMeta>("/shares/dashboard", { method: "POST", body: JSON.stringify(body) });
 export const listShares = () => apiRequest<ShareMeta[]>("/shares");
 export const revokeShare = (code: string) => apiRequest<ShareMeta>(`/shares/${code}`, { method: "DELETE" });
 

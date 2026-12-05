@@ -242,12 +242,18 @@ export function PdfReader({ url, jump, onPages, onPage, onOutline, onPassage }: 
   // Follow the width of the reader, so "fit to width" stays right on rotation, full screen and resize.
   useEffect(() => {
     if (!root) return;
-    const ro = new ResizeObserver(() => setBoxWidth(root.clientWidth));
+    const ro = new ResizeObserver(() => {
+      // The pages change size with the width, so note the spot being read first; it is put back once the new sizes are in.
+      if (root.clientWidth !== widthRef.current) rememberSpot.current(false);
+      setBoxWidth(root.clientWidth);
+    });
     ro.observe(root);
     setBoxWidth(root.clientWidth);
     return () => ro.disconnect();
   }, [root]);
 
+  const widthRef = useRef(0);
+  widthRef.current = boxWidth;
   const pad = boxWidth < 600 ? 6 : 16;
   const scales = useMemo(() => (sizes ? sizes.map((s) => (Math.max(boxWidth - 2 * pad, 100) / s.w) * zoom) : []), [sizes, boxWidth, pad, zoom]);
   // Where each page starts, from the top of the scroll area.
@@ -298,15 +304,23 @@ export function PdfReader({ url, jump, onPages, onPage, onOutline, onPassage }: 
     goTo(jump.page);
   }); // runs after every render on purpose: it waits until the pages are measured
 
-  function changeZoom(next: number) {
-    if (!root || !sizes) return;
-    const page = pageAt(root.scrollTop);
+  // Note the spot at the top of the view (a page and how far down it) so it can be found again after the pages change size.
+  // A note that is still waiting to be used is kept (a resize can report more than once).
+  const rememberSpot = useRef<(replace: boolean) => void>(() => {});
+  rememberSpot.current = (replace: boolean) => {
+    if (!root || !sizes || tops.length === 0 || (anchor.current && !replace)) return;
+    let page = 1;
+    while (page < tops.length && tops[page] - pad <= root.scrollTop) page++;
     const h = Math.floor(sizes[page - 1].h * scales[page - 1]);
     anchor.current = { page, frac: h > 0 ? clamp((root.scrollTop - (tops[page - 1] - pad)) / h, 0, 1) : 0 };
+  };
+
+  function changeZoom(next: number) {
+    rememberSpot.current(true);
     setZoom(clamp(next, MIN_ZOOM, MAX_ZOOM));
   }
 
-  // After a zoom, put the reader back on the same spot of the same page.
+  // After a zoom or a change of the reader's width (a side panel opened or closed, rotation), put the reader back on the same spot of the same page.
   useLayoutEffect(() => {
     const a = anchor.current;
     if (!a || !root || !sizes) return;

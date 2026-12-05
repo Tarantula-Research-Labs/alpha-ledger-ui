@@ -67,6 +67,7 @@
 .box { width: 100%; box-sizing: border-box; resize: vertical; min-height: 60px; max-height: 200px; font-size: var(--fs-sm); }
 .sendRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .scope { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: var(--fs-sm); }
+.scopeHint { flex-basis: 100%; }
 .scope label { display: inline-flex; align-items: center; gap: 4px; }
 .range { display: inline-flex; align-items: center; gap: 6px; }
 .range input { width: 72px; text-align: center; }

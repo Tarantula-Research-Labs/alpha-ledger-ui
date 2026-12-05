@@ -13,14 +13,11 @@ const AskMarkdown = dynamic(() => import("./AskMarkdown").then((m) => m.AskMarkd
   loading: () => <p className={a.plain}>…</p>,
 });
 
-/** A PDF with more pages than this lets you choose which pages Gemini reads. */
-const BIG_PDF_PAGES = 100;
-
 type Chat = { key: string; messages: ChatMessage[]; sig: string };
 type Loading = { key: string; error: string | null };
 
 const pagesLabel = (m: ChatMessage) =>
-  m.firstPage !== undefined && m.lastPage !== undefined ? `Pages ${m.firstPage}–${m.lastPage}` : m.page !== undefined ? `Page ${m.page}` : null;
+  m.firstPage !== undefined && m.lastPage !== undefined && m.firstPage === m.lastPage ? `Page ${m.firstPage}` : m.firstPage !== undefined && m.lastPage !== undefined ? `Pages ${m.firstPage}–${m.lastPage}` : m.page !== undefined ? `Page ${m.page}` : null;
 
 interface Props {
   section: StudySection;
@@ -49,7 +46,7 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState<{ key: string; question: string } | null>(null);
   const [error, setError] = useState<{ key: string; text: string } | null>(null);
-  const [scope, setScope] = useState<"all" | "range">("all");
+  const [scope, setScope] = useState<"page" | "all" | "range">("page");
   const [first, setFirst] = useState("1");
   const [last, setLast] = useState("");
   const [confirmNew, setConfirmNew] = useState(false);
@@ -108,9 +105,9 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
     // Looked at when the panel opens and when another file is opened; runCheck only reads state that this effect doesn't depend on.
   }, [key]);
 
-  // A new file starts with the whole file as the scope.
+  // A new file starts with the page being read as the scope.
   useEffect(() => {
-    setScope("all");
+    setScope("page");
     setFirst("1");
     setLast(pages ? String(pages) : "");
   }, [key, pages]);
@@ -119,7 +116,6 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
   const waiting = pending && pending.key === key ? pending : null;
   const failure = error && error.key === key ? error.text : null;
   const isPdf = file?.kind === "pdf" && pages !== null;
-  const big = isPdf && pages > BIG_PDF_PAGES;
   // A passage knows its own page; otherwise a PDF question carries the page being read.
   const aboutPage = passage?.page ?? (isPdf ? page : null);
 
@@ -132,7 +128,9 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
     const question = draft.trim();
     if (!file || !target || !key || !shown || waiting || !question) return;
     let range: { first: number; last: number } | undefined;
-    if (big && scope === "range") {
+    if (isPdf && scope === "page" && aboutPage) {
+      range = { first: aboutPage, last: aboutPage }; // only the page being read goes to Gemini
+    } else if (isPdf && scope === "range") {
       const f = Number(first);
       const l = Number(last);
       if (!Number.isInteger(f) || !Number.isInteger(l) || f < 1 || l < f || l > (pages ?? 0)) {
@@ -246,9 +244,12 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
                 {failure}
               </p>
             )}
-            {big && (
+            {isPdf && (
               <div className={a.scope}>
-                <span className={a.hint}>This PDF has {pages} pages.</span>
+                <span className={`${a.hint} ${a.scopeHint}`}>This PDF has {pages} pages.</span>
+                <label>
+                  <input type="radio" name="ask-scope" checked={scope === "page"} onChange={() => setScope("page")} /> Current page{aboutPage ? ` (${aboutPage})` : ""}
+                </label>
                 <label>
                   <input type="radio" name="ask-scope" checked={scope === "all"} onChange={() => setScope("all")} /> Whole file
                 </label>

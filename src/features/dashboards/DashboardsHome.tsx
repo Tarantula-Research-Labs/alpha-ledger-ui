@@ -1,12 +1,12 @@
 "use client";
 
-// The Dashboards area of a section: the list (new, open, duplicate, hide), or one dashboard open.
+// The Dashboards area of a section: the list (new, open, duplicate, delete), or one dashboard open.
 // Which one is open is kept by the caller (the section page keeps it in the address, so a reload stays put).
 import { useCallback, useEffect, useState } from "react";
 import { ApiError } from "@/core/api";
 import { formatDateTime } from "@/core/format";
 import { Button, EmptyState, Panel } from "@/core/ui";
-import { createDashboard, fetchResults, getVersion, hideDashboard, listDashboards, uploadResults } from "./api";
+import { createDashboard, deleteDashboard, fetchResults, getVersion, listDashboards, uploadResults } from "./api";
 import { DashboardEditor } from "./DashboardEditor";
 import { toDoc } from "./doc";
 import { fingerprint } from "./table";
@@ -75,14 +75,14 @@ export function DashboardsHome({
     }
   }
 
-  async function hide(d: DashboardInfo) {
-    if (!window.confirm(`Hide "${d.title}"? It disappears from this list; its saved versions are kept.`)) return;
+  async function remove(d: DashboardInfo) {
+    if (!window.confirm(`Delete "${d.title}"? Its saved versions move to the trash and its share links stop working.`)) return;
     setBusy(d.id);
     try {
-      await hideDashboard(experiment, section, d.id);
+      await deleteDashboard(experiment, section, d.id);
       await refresh();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Couldn't hide the dashboard.");
+      setError(e instanceof ApiError ? e.message : "Couldn't delete the dashboard.");
     } finally {
       setBusy(null);
     }
@@ -148,8 +148,8 @@ export function DashboardsHome({
                     <Button variant="quiet" onClick={() => void duplicate(d)} disabled={busy === d.id}>
                       Duplicate
                     </Button>
-                    <Button variant="quiet" onClick={() => void hide(d)} disabled={busy === d.id}>
-                      Hide
+                    <Button variant="quiet" onClick={() => void remove(d)} disabled={busy === d.id}>
+                      Delete
                     </Button>
                   </td>
                 </tr>

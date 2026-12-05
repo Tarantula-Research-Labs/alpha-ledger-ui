@@ -66,8 +66,11 @@ export const getDashboard = (experiment: string, section: string, id: string) =>
 export const getVersion = (experiment: string, section: string, id: string, version: number | "latest") =>
   apiRequest<VersionReply>(`${sectionPath(experiment, section)}/dashboards/${enc(id)}/versions/${version}`);
 
-export const hideDashboard = (experiment: string, section: string, id: string) =>
-  apiRequest<{ hidden: boolean }>(`${sectionPath(experiment, section)}/dashboards/${enc(id)}`, { method: "DELETE" });
+/** Moves the dashboard's saved versions to the trash and revokes its share links. */
+export const deleteDashboard = (experiment: string, section: string, id: string) =>
+  apiRequest<{ deleted: boolean; files: number; links_revoked: number }>(`${sectionPath(experiment, section)}/dashboards/${enc(id)}`, {
+    method: "DELETE",
+  });
 
 export const MAX_RESULTS = 20_000_000;
 

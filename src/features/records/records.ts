@@ -7,9 +7,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiRequest } from "@/core/api";
 import { useLedger } from "@/data/LedgerProvider";
 
+/** What a record is: a free note, or a plan (a note that is mostly a checklist, with a progress count). */
+export type RecordKind = "note" | "plan";
+
 export interface ResearchRecord {
   id: string;
   title: string;
+  kind: RecordKind;
   content: Record<string, unknown>; // TipTap document
   experiments: string[]; // tags only; nothing is written into an experiment's folders
   created_at: string;
@@ -24,11 +28,16 @@ export type SyncState = "synced" | "pending" | "syncing" | "offline" | "error";
 const STORE = "alpha-ledger:records:v1";
 const TAGS = "alpha-ledger:records:experiments:v1";
 const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
+// A new plan starts with one empty checkbox.
+const EMPTY_PLAN = { type: "doc", content: [{ type: "taskList", content: [{ type: "taskItem", attrs: { checked: false }, content: [{ type: "paragraph" }] }] }] };
+
+/** Records saved before kinds existed have none; they are notes. */
+const withKind = (r: ResearchRecord): ResearchRecord => (r.kind ? r : { ...r, kind: "note" });
 
 function readStore(): ResearchRecord[] {
   try {
     const raw = localStorage.getItem(STORE);
-    return raw ? (JSON.parse(raw) as ResearchRecord[]) : [];
+    return raw ? (JSON.parse(raw) as ResearchRecord[]).map(withKind) : [];
   } catch {
     return [];
   }
@@ -111,7 +120,7 @@ export function useRecords() {
         // Keep marking synced only if nothing changed locally while the request was out.
         if (latest && latest.updated_at === r.updated_at) {
           if (!res.applied) replaced.push(id);
-          commit(ref.current.map((x) => (x.id === id ? { ...(res.applied ? x : (res.record as ResearchRecord)), synced: true } : x)));
+          commit(ref.current.map((x) => (x.id === id ? { ...(res.applied ? x : withKind(res.record)), synced: true } : x)));
         }
       }
       // 2. Pull: take the server's copy wherever it's newer and this browser has no pending edits.
@@ -120,7 +129,7 @@ export function useRecords() {
       for (const rr of remote) {
         const mine = byId.get(rr.id);
         if (!mine || (mine.synced && rr.updated_at > mine.updated_at)) {
-          byId.set(rr.id, { ...rr, synced: true });
+          byId.set(rr.id, { ...withKind(rr), synced: true });
           if (mine) replaced.push(rr.id);
         }
       }
@@ -164,9 +173,9 @@ export function useRecords() {
   );
 
   const create = useCallback(
-    (experiments: string[] = []) => {
+    (experiments: string[] = [], kind: RecordKind = "note") => {
       const t = now();
-      const r: ResearchRecord = { id: newId(), title: "", content: EMPTY_DOC, experiments, created_at: t, updated_at: t, deleted: false, synced: false };
+      const r: ResearchRecord = { id: newId(), title: "", kind, content: kind === "plan" ? EMPTY_PLAN : EMPTY_DOC, experiments, created_at: t, updated_at: t, deleted: false, synced: false };
       commit([r, ...ref.current]);
       setState(server === "ready" ? "pending" : "offline");
       scheduleSync();
@@ -178,6 +187,24 @@ export function useRecords() {
   const visible = useMemo(() => records.filter((r) => !r.deleted).sort((a, b) => b.updated_at.localeCompare(a.updated_at)), [records]);
 
   return { records: visible, revs, state, error, storeOk, tagNames, server, create, update, sync };
+}
+
+/** Checked and total checkbox items of a TipTap document (nested ones included). */
+export function taskProgress(node: unknown): { done: number; total: number } {
+  const n = node as { type?: string; attrs?: { checked?: boolean }; content?: unknown[] } | null;
+  if (!n || typeof n !== "object") return { done: 0, total: 0 };
+  let done = 0;
+  let total = 0;
+  if (n.type === "taskItem") {
+    total = 1;
+    done = n.attrs?.checked ? 1 : 0;
+  }
+  for (const c of n.content ?? []) {
+    const p = taskProgress(c);
+    done += p.done;
+    total += p.total;
+  }
+  return { done, total };
 }
 
 /** Plain text of a TipTap document, for search and the list preview. */

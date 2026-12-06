@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { Button, PageHeader } from "@/core/ui";
 import { RecordEditor } from "./RecordEditor";
 import { RecordView } from "./RecordView";
-import { docText, useRecords, type ResearchRecord, type SyncState } from "./records";
+import { docText, taskProgress, useRecords, type RecordKind, type ResearchRecord, type SyncState } from "./records";
 import r from "./records.module.css";
 
 const STATUS: Record<SyncState, string> = {
@@ -27,6 +27,20 @@ const splitTag = (t: string) => {
 const WHOLE = "__whole";
 const UNTAGGED = "__untagged";
 
+/** "6 of 10 done" with a thin bar; nothing for a plan with no checkboxes yet. */
+function PlanProgress({ content }: { content: Record<string, unknown> }) {
+  const { done, total } = taskProgress(content);
+  if (!total) return null;
+  return (
+    <span className={r.progress} title={`${done} of ${total} done`}>
+      <span className={r.progressBar}>
+        <i style={{ width: `${Math.round((done / total) * 100)}%` }} />
+      </span>
+      {done} of {total} done
+    </span>
+  );
+}
+
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export function RecordsPage({ phases }: { phases: Phase[] }) {
@@ -36,6 +50,7 @@ export function RecordsPage({ phases }: { phases: Phase[] }) {
   const [query, setQuery] = useState("");
   const [fExp, setFExp] = useState("");
   const [fPhase, setFPhase] = useState("");
+  const [fKind, setFKind] = useState<RecordKind | "">("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [adding, setAdding] = useState(false);
   const [newExp, setNewExp] = useState("");
@@ -55,6 +70,7 @@ export function RecordsPage({ phases }: { phases: Phase[] }) {
     const add = (key: string, rec: ResearchRecord) => map.set(key, [...(map.get(key) ?? []), rec]);
     for (const rec of records) {
       if (q && !`${rec.title} ${docText(rec.content)}`.toLowerCase().includes(q)) continue;
+      if (fKind && rec.kind !== fKind) continue;
       const tags = rec.experiments.map(splitTag).filter((t) => (!fExp || t.exp === fExp) && (!fPhase || t.phase === fPhase));
       if (!rec.experiments.length) {
         if (!fExp && !fPhase) add(UNTAGGED, rec);
@@ -68,7 +84,7 @@ export function RecordsPage({ phases }: { phases: Phase[] }) {
       .filter((k) => map.has(k))
       .map((k) => ({ key: k, label: k === WHOLE ? "Whole experiment" : k === UNTAGGED ? "Untagged" : phaseLabel(k), items: map.get(k)! }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [records, query, fExp, fPhase, phases]);
+  }, [records, query, fExp, fPhase, fKind, phases]);
 
   const open = openId ? records.find((x) => x.id === openId) ?? null : null;
   const show = (id: string | null, edit = false) => {
@@ -77,6 +93,8 @@ export function RecordsPage({ phases }: { phases: Phase[] }) {
     setConfirmDelete(false);
     setAdding(false);
   };
+
+  const make = (kind: RecordKind) => show(create(fExp ? [fPhase ? `${fExp}:${fPhase}` : fExp] : [], kind), true);
 
   const tagChips = (rec: ResearchRecord, removable: boolean) =>
     rec.experiments.map((t) => (
@@ -94,7 +112,7 @@ export function RecordsPage({ phases }: { phases: Phase[] }) {
     <>
       <PageHeader
         title="Research records"
-        sub="Findings, ideas and to-dos, grouped by phase. Tags never change an experiment's files."
+        sub="Findings, ideas, plans and to-dos, grouped by phase. Tags never change an experiment's files."
         actions={
           <span className={r.status} data-state={state} title={error ?? undefined}>
             <i />
@@ -110,9 +128,10 @@ export function RecordsPage({ phases }: { phases: Phase[] }) {
       {!storeOk && <p className={r.warn}>This browser couldn&apos;t save locally (storage full or blocked). Edits are kept only while this page is open.</p>}
       <div className={r.layout}>
         <aside className={r.side}>
-          <Button variant="primary" onClick={() => show(create(fExp ? [fPhase ? `${fExp}:${fPhase}` : fExp] : []), true)}>
-            + New record
+          <Button variant="primary" onClick={() => make("note")}>
+            + New note
           </Button>
+          <Button onClick={() => make("plan")}>+ New plan</Button>
           <input className={r.search} type="search" placeholder="Search records" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search records" />
           <select className={r.search} value={fExp} onChange={(e) => setFExp(e.target.value)} aria-label="Filter by experiment">
             <option value="">All experiments</option>
@@ -129,6 +148,11 @@ export function RecordsPage({ phases }: { phases: Phase[] }) {
                 {p.label}
               </option>
             ))}
+          </select>
+          <select className={r.search} value={fKind} onChange={(e) => setFKind(e.target.value as RecordKind | "")} aria-label="Filter by kind">
+            <option value="">Notes and plans</option>
+            <option value="note">Notes</option>
+            <option value="plan">Plans</option>
           </select>
           {open && (
             <button type="button" className={r.backBtn} onClick={() => show(null)}>
@@ -150,8 +174,9 @@ export function RecordsPage({ phases }: { phases: Phase[] }) {
                     {g.items.map((rec) => (
                       <button key={`${g.key}-${rec.id}`} type="button" className={r.card} onClick={() => show(rec.id)}>
                         <b className={r.cardTitle}>{rec.title || "Untitled"}</b>
-                        <span className={r.cardTags}>{rec.experiments.map((t) => splitTag(t).exp).filter((v, i, a) => a.indexOf(v) === i).join(", ") || "No tags"}</span>
+                        <span className={r.cardTags}>{rec.kind === "plan" ? "Plan · " : ""}{rec.experiments.map((t) => splitTag(t).exp).filter((v, i, a) => a.indexOf(v) === i).join(", ") || "No tags"}</span>
                         <RecordView content={rec.content} className={r.cardBody} />
+                        {rec.kind === "plan" && <PlanProgress content={rec.content} />}
                         <span className={r.itemMeta}>
                           {when(rec.updated_at)}
                           {!rec.synced && <em> · not synced</em>}
@@ -222,6 +247,7 @@ export function RecordsPage({ phases }: { phases: Phase[] }) {
                     </button>
                   ))}
               </div>
+              {open.kind === "plan" && <PlanProgress content={open.content} />}
               {editing ? (
                 <RecordEditor key={`${open.id}:${revs[open.id] ?? 0}`} content={open.content} onChange={(doc) => update(open.id, { content: doc })} />
               ) : (

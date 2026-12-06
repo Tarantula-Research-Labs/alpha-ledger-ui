@@ -12,7 +12,7 @@ import { FileTree } from "./FileTree";
 import { useSavedChoice, useSavedFlag } from "./savedFlag";
 import { UploadDialog } from "./UploadDialog";
 import { Viewer } from "./Viewer";
-import { errorText, folderOf, removeUpload, STUDY_SECTIONS, syncStudy, useStudyFiles, type OutlineItem, type Passage, type StudyFile, type StudySection, type SyncResult } from "./study";
+import { errorText, folderOf, removeUpload, STUDY_SECTIONS, syncStudy, UPLOADS_FOLDER, useStudyFiles, type OutlineItem, type Passage, type StudyFile, type StudySection, type SyncResult } from "./study";
 import st from "./study.module.css";
 
 const SIDE_TABS = ["files", "contents"] as const;
@@ -23,7 +23,7 @@ const summary = (r: SyncResult) =>
 // One Study section: a folder tree on the left, the reader on the right. MScFE also lists the course PDFs and
 // notebooks from the GitHub repo (with Sync); every section takes uploads.
 // On tablets and phones the tree is a panel that slides over the reader (the Files button).
-// The Ask button opens Gemini's panel: a third column on wide screens, over the reader on smaller ones.
+// The Ask button opens the Ask panel: a third column on wide screens, over the reader on smaller ones.
 export function StudyPage({ section: sectionId }: { section: StudySection }) {
   const section = STUDY_SECTIONS.find((x) => x.id === sectionId) ?? STUDY_SECTIONS[0];
   const router = useRouter();
@@ -43,6 +43,7 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
   const [outline, setOutline] = useState<OutlineItem[] | null>(null); // the open PDF's table of contents (null: none open, or still being read)
   const [jump, setJump] = useState<{ page: number; n: number } | null>(null); // a page the reader is asked to go to
   const [sideTab, setSideTab] = useSavedChoice("study.sideTab", SIDE_TABS); // the last tab chosen above the list, remembered on this browser
+  const [wanted, setWanted] = useState<{ path: string; page: number; at: number } | null>(null); // a page of a file that is still opening
   const [passage, setPassage] = useState<Passage | null>(null); // text selected in the PDF, waiting to be asked about
   const [removing, setRemoving] = useState<StudyFile | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
@@ -110,6 +111,26 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
     if (window.matchMedia("(max-width: 1100px)").matches) setTreeOpen(false);
     if (window.matchMedia("(max-width: 1399px)").matches) setAskOpen(false);
   }, []);
+
+  // An answer across files names a file and a page: open the file, and go to the page once the PDF has loaded (a reader that is
+  // still being set up would miss the request). A path from the server is a repo path or an upload's path inside the section.
+  function openCited(path: string, page: number | null) {
+    const target = tree?.files.find((f) => f.path === path || f.uploadPath === path || f.path === `${UPLOADS_FOLDER}/${path}`);
+    if (!target) return;
+    if (window.matchMedia("(max-width: 1399px)").matches) setAskOpen(false);
+    if (target.path === selected) {
+      if (page && target.kind === "pdf") goToPage(page);
+      return;
+    }
+    setPages(null);
+    setWanted(page && target.kind === "pdf" ? { path: target.path, page, at: Date.now() } : null);
+    select(target.path);
+  }
+  useEffect(() => {
+    if (!wanted || wanted.path !== selected || pages === null) return;
+    setWanted(null);
+    if (Date.now() - wanted.at < 60_000) goToPage(wanted.page);
+  }, [wanted, selected, pages, goToPage]);
 
   async function sync() {
     setSyncing(true);
@@ -272,7 +293,7 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
                 setAskOpen(true);
               }}
             />
-            {askOpen && <AskPanel section={section.id} file={file} pages={pages} page={page} onGoToPage={goToPage} passage={passage} onPassageDone={() => setPassage(null)} onClose={() => setAskOpen(false)} />}
+            {askOpen && <AskPanel section={section.id} file={file} pages={pages} page={page} onGoToPage={goToPage} passage={passage} onPassageDone={() => setPassage(null)} onOpenCited={openCited} onClose={() => setAskOpen(false)} />}
           </div>
         )}
       </ServerGate>

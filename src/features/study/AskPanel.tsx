@@ -4,7 +4,8 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { Button, Dialog, inputClass } from "@/core/ui";
 import { GearSpinner } from "@/core/ui/GearSpinner";
-import { askStudy, askTargetOf, checkModels, clearChat, errorText, fileName, loadChat, modelLabel, type ChatMessage, type ModelStatus, type Passage, type StudyFile, type StudySection } from "./study";
+import type { Cite } from "./AskMarkdown";
+import { askSection, askStudy, askTargetOf, checkModels, clearChat, clearSectionChat, errorText, fileName, indexKey, isIndexable, isIndexBusy, loadChat, loadSectionChat, modelLabel, useIndex, type ChatMessage, type IndexEntry, type ModelStatus, type Passage, type StudyFile, type StudySection } from "./study";
 import a from "./ask.module.css";
 
 // KaTeX and the Markdown renderer are only fetched when the first answer is shown.
@@ -31,15 +32,26 @@ interface Props {
   /** A passage selected in the PDF; the next question is about it. */
   passage: Passage | null;
   onPassageDone: () => void;
+  /** A file named in an answer across files was clicked: open it (at the page, for a PDF). */
+  onOpenCited: (path: string, page: number | null) => void;
   onClose: () => void;
 }
 
-// Ask Gemini about the open file. The conversation is saved on the server, one per file, and comes back when you reopen it.
-export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPassageDone, onClose }: Props) {
+/** What the index says about the open file, in a few words. */
+function fileIndexLine(e: IndexEntry | undefined): string {
+  if (!e || e.state === "none") return "Not in the search index.";
+  if (e.state === "queued") return "Waiting to be indexed…";
+  if (e.state === "indexing") return "Being indexed… a long book can take a few minutes.";
+  if (e.state === "failed") return e.error ?? "Indexing failed.";
+  const scanned = e.pages !== null && e.textPages !== null && e.textPages < e.pages ? ` Only ${e.textPages} of ${e.pages} pages have text.` : "";
+  return e.state === "outdated" ? "In the search index, but the file has changed since." : `In the search index.${scanned}`;
+}
+
+// Ask about the open file (Gemini, or an OpenAI model when picked), or, with an OpenAI model, across all the indexed files of the section.
+// The conversation is saved on the server, one per file and one for the section, and comes back when you reopen it.
+export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPassageDone, onOpenCited, onClose }: Props) {
   const target = file ? askTargetOf(section, file) : null;
-  const key = target ? `${target.section}|${target.source}|${target.path}` : null;
-  const keyRef = useRef(key);
-  keyRef.current = key;
+  const fileKey = target ? `${target.section}|${target.source}|${target.path}` : null;
 
   const [chat, setChat] = useState<Chat | null>(null);
   const [loading, setLoading] = useState<Loading | null>(null);
@@ -56,15 +68,25 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
   const [checking, setChecking] = useState(true);
   const [checkFailed, setCheckFailed] = useState(false);
   const [model, setModel] = useState("auto"); // "auto" = the server races its models; otherwise one model's name
+  const [mode, setMode] = useState<"file" | "section">("file");
+  const [sectionModel, setSectionModel] = useState(""); // across files only OpenAI models answer; "" = none is answering
   const list = useRef<HTMLDivElement>(null);
+
+  // Across files needs OpenAI models; without them the panel is only about the open file.
+  const hasOpenai = models?.some((m) => m.provider === "openai") ?? false;
+  const sectionMode = mode === "section" && hasOpenai;
+  // The conversation shown: the open file's, or the section's.
+  const key = sectionMode ? `section|${section}` : fileKey;
+  const keyRef = useRef(key);
+  keyRef.current = key;
+  const index = useIndex(section, hasOpenai);
 
   // Load the saved conversation of the open file.
   useEffect(() => {
-    if (!file || !key) return;
-    const t = askTargetOf(section, file);
+    if (!key || (!sectionMode && !file)) return;
     let live = true;
     setLoading({ key, error: null });
-    loadChat(t)
+    (sectionMode || !file ? loadSectionChat(section) : loadChat(askTargetOf(section, file)))
       .then((c) => {
         if (!live) return;
         setChat({ key, messages: c.messages, sig: c.sig });
@@ -98,6 +120,7 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
       setCheckFailed(false);
       // A model that stopped answering can't stay picked.
       setModel((m) => (m !== "auto" && !result.some((x) => x.name === m && x.ok) ? "auto" : m));
+      setSectionModel((m) => (result.some((x) => x.name === m && x.ok && x.provider === "openai") ? m : (result.find((x) => x.ok && x.provider === "openai")?.name ?? "")));
     } catch {
       if (isLive()) setCheckFailed(true);
     } finally {
@@ -112,19 +135,31 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
       live = false;
     };
     // Looked at when the panel opens and when another file is opened; runCheck only reads state that this effect doesn't depend on.
-  }, [key]);
+  }, [fileKey]);
 
   // A new file starts with the page being read as the scope.
   useEffect(() => {
     setScope("page");
     setFirst("1");
     setLast(pages ? String(pages) : "");
-  }, [key, pages]);
+  }, [fileKey, pages]);
+
+  // A passage selected in the PDF is a question about that file.
+  useEffect(() => {
+    if (passage) setMode("file");
+  }, [passage]);
 
   const shown = chat && chat.key === key ? chat : null;
   const waiting = pending && pending.key === key ? pending : null;
   const failure = error && error.key === key ? error.text : null;
-  const isPdf = file?.kind === "pdf" && pages !== null;
+  const isPdf = !sectionMode && file?.kind === "pdf" && pages !== null;
+  const shownModels = sectionMode ? models?.filter((m) => m.provider === "openai") : models; // the models the list offers
+  const entries = index.files ?? [];
+  const entry = target ? entries.find((e) => indexKey(e.source, e.path) === indexKey(target.source, target.path)) : undefined;
+  const nIndexed = entries.filter((e) => e.state === "ready" || e.state === "outdated").length;
+  const nTodo = entries.filter((e) => e.state === "none" || e.state === "failed" || e.state === "outdated").length;
+  const nBusy = entries.filter(isIndexBusy).length;
+  const nFailed = entries.filter((e) => e.state === "failed").length;
   // A passage knows its own page; otherwise a PDF question carries the page being read.
   const aboutPage = passage?.page ?? (isPdf ? page : null);
 
@@ -135,7 +170,25 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
 
   async function send() {
     const question = draft.trim();
-    if (!file || !target || !key || !shown || waiting || !question) return;
+    if (!key || !shown || waiting || !question) return;
+    if (sectionMode) {
+      if (!sectionModel) return;
+      setError(null);
+      setPending({ key, question });
+      setDraft("");
+      try {
+        const reply = await askSection(section, question, sectionModel);
+        const asked: ChatMessage = { role: "user", text: question, at: new Date().toISOString(), sig: "" };
+        setChat((c) => (c && c.key === key ? { ...c, messages: [...c.messages, asked, reply] } : c));
+      } catch (e) {
+        if (keyRef.current === key) setDraft((d) => d || question);
+        setError({ key, text: errorText(e, "Couldn't get an answer.") });
+      } finally {
+        setPending((p) => (p && p.key === key ? null : p));
+      }
+      return;
+    }
+    if (!file || !target) return;
     let range: { first: number; last: number } | undefined;
     if (isPdf && scope === "page" && aboutPage) {
       range = { first: aboutPage, last: aboutPage }; // only the page being read goes to Gemini
@@ -165,10 +218,11 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
   }
 
   async function startNew() {
-    if (!target || !key) return;
+    if (!key || (!sectionMode && !target)) return;
     setClearing(true);
     try {
-      await clearChat(target);
+      if (sectionMode) await clearSectionChat(section);
+      else if (target) await clearChat(target);
       setChat((c) => (c && c.key === key ? { ...c, messages: [] } : c));
       setConfirmNew(false);
       setError(null);
@@ -181,11 +235,11 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
   }
 
   return (
-    <aside className={a.pane} aria-label="Ask Gemini">
+    <aside className={a.pane} aria-label="Ask">
       <div className={a.head}>
         <div className={a.headTitle}>
-          <strong>Ask Gemini</strong>
-          {file && <span className={a.headFile}>{fileName(file.path)}</span>}
+          <strong>Ask</strong>
+          {sectionMode ? <span className={a.headFile}>All indexed files in this section</span> : file && <span className={a.headFile}>{fileName(file.path)}</span>}
         </div>
         {shown && shown.messages.length > 0 && (
           <Button variant="quiet" onClick={() => setConfirmNew(true)} disabled={waiting !== null}>
@@ -197,7 +251,58 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
         </Button>
       </div>
 
-      {!file ? (
+      {hasOpenai && (
+        <div className={a.modes} role="group" aria-label="What to ask about">
+          <button type="button" className={a.mode} aria-pressed={!sectionMode} onClick={() => setMode("file")} disabled={waiting !== null}>
+            This file
+          </button>
+          <button type="button" className={a.mode} aria-pressed={sectionMode} onClick={() => setMode("section")} disabled={waiting !== null} title="Search the books, notebooks and notes of this section that are in the index (OpenAI models only)">
+            All indexed files
+          </button>
+        </div>
+      )}
+
+      {hasOpenai && (
+        <div className={a.indexBar}>
+          {sectionMode ? (
+            <>
+              <span className={a.indexText}>
+                {index.files === null
+                  ? "Reading the index…"
+                  : `${nIndexed} of ${entries.length} files indexed${nBusy > 0 ? ` · ${nBusy} in progress` : ""}${nFailed > 0 ? ` · ${nFailed} failed` : ""}`}
+              </span>
+              <Button variant="quiet" onClick={() => void index.startAll()} disabled={index.working || index.files === null || nTodo === 0} title="Index every file of this section that isn't indexed yet, failed, or changed">
+                {nTodo > 0 ? `Index all (${nTodo})` : "Index all"}
+              </Button>
+            </>
+          ) : file && target && isIndexable(file.kind) ? (
+            <>
+              <span className={a.indexText} data-failed={entry?.state === "failed" || undefined}>
+                {index.files === null ? "Reading the index…" : fileIndexLine(entry)}
+              </span>
+              {entry && (entry.state === "ready" || entry.state === "outdated") && (
+                <Button variant="quiet" onClick={() => void index.remove(target.source, target.path)} disabled={index.working}>
+                  Remove
+                </Button>
+              )}
+              {entry && !isIndexBusy(entry) && entry.state !== "ready" && (
+                <Button variant="quiet" onClick={() => void index.start(target.source, target.path)} disabled={index.working}>
+                  {entry.state === "none" ? "Index" : entry.state === "failed" ? "Try again" : "Index again"}
+                </Button>
+              )}
+            </>
+          ) : (
+            <span className={a.indexText}>{file ? "Images and tables can't be indexed." : "Open a file to see whether it is indexed."}</span>
+          )}
+        </div>
+      )}
+      {hasOpenai && index.error && (
+        <p className={a.indexError} role="alert">
+          {index.error}
+        </p>
+      )}
+
+      {!file && !sectionMode ? (
         <p className={a.empty}>Open a file, then ask about it here.</p>
       ) : loading && loading.key === key ? (
         <div className={a.centre}>
@@ -215,8 +320,19 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
           <div ref={list} className={a.list} role="log" aria-live="polite">
             {shown && shown.messages.length === 0 && !waiting && (
               <div className={a.empty}>
-                <p>Ask anything about this file: what a part means, a summary of a section, a worked example.</p>
-                <p className={a.hint}>Gemini reads the file itself, so it can cite pages. Maths is shown as typeset equations.</p>
+                {sectionMode ? (
+                  <>
+                    <p>Ask across everything that is indexed in this section. The answer names the files and pages it comes from.</p>
+                    <p className={a.hint}>
+                      {nIndexed === 0 ? "Nothing is indexed yet. Use “Index all”, or open a file and index it." : "The search finds about ten passages, so name the topic you mean. Formulas and figures in a book are not searched, only its text."}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>Ask anything about this file: what a part means, a summary of a section, a worked example.</p>
+                    <p className={a.hint}>The model reads the file itself, so it can cite pages. Maths is shown as typeset equations.</p>
+                  </>
+                )}
               </div>
             )}
             {shown?.messages.map((m, i) =>
@@ -228,7 +344,7 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
                 </div>
               ) : (
                 <div key={i} className={a.model}>
-                  <AskMarkdown text={m.text} onPage={isPdf ? onGoToPage : undefined} />
+                  <AskMarkdown text={m.text} onPage={isPdf ? onGoToPage : undefined} onCite={sectionMode ? (c: Cite) => onOpenCited(c.path, c.page) : undefined} />
                   {m.model && <p className={a.by}>{modelLabel(m.model)}</p>}
                   {m.sig !== shown.sig && <p className={a.note}>About an older version of this file.</p>}
                   {m.fallback && <p className={a.note}>A lite model answered because the main models were busy or too slow.</p>}
@@ -241,7 +357,7 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
                   <p>{waiting.question}</p>
                 </div>
                 <div className={a.model}>
-                  <GearSpinner label="Gemini is reading the file… this can take up to a minute when it is busy." />
+                  <GearSpinner label={sectionMode ? "Searching the indexed files… this can take up to a minute and a half." : "Reading the file… this can take up to a minute when the model is busy."} />
                 </div>
               </>
             )}
@@ -274,7 +390,7 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
                 )}
               </div>
             )}
-            {passage && (
+            {passage && !sectionMode && (
               <div className={a.passage}>
                 <div className={a.passageHead}>
                   <span>Passage from page {passage.page}</span>
@@ -292,7 +408,7 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
               className={`${inputClass} ${a.box}`}
               rows={3}
               value={draft}
-              placeholder={passage ? "Ask about this passage…" : "Ask about this file…"}
+              placeholder={sectionMode ? "Ask across the indexed files…" : passage ? "Ask about this passage…" : "Ask about this file…"}
               aria-label="Your question"
               maxLength={4000}
               onChange={(e) => setDraft(e.target.value)}
@@ -307,7 +423,14 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
             <div className={a.modelRow}>
               <label className={a.modelLabel}>
                 <span>Model</span>
-                <select className={`${inputClass} ${a.select}`} value={model} onChange={(e) => setModel(e.target.value)} disabled={waiting !== null} aria-label="Model">
+                <select className={`${inputClass} ${a.select}`} value={sectionMode ? sectionModel : model} onChange={(e) => (sectionMode ? setSectionModel(e.target.value) : setModel(e.target.value))} disabled={waiting !== null} aria-label="Model">
+                  {sectionMode ? (
+                    <>
+                      {sectionModel === "" && <option value="">No OpenAI model is answering</option>}
+                      {models?.filter((m) => m.provider === "openai").map(modelOption)}
+                    </>
+                  ) : (
+                    <>
                   <option value="auto">Auto (fastest answer)</option>
                   {/* With OpenAI set up, the models are listed under their provider; Auto only ever uses Gemini. */}
                   {models?.some((m) => m.provider === "openai") ? (
@@ -317,6 +440,8 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
                     </>
                   ) : (
                     models?.map(modelOption)
+                  )}
+                    </>
                   )}
                 </select>
               </label>
@@ -330,12 +455,12 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
                   ? "Checking which models answer…"
                   : checkFailed && models === null
                     ? "Couldn't check the models. Auto still works."
-                    : `${models?.filter((m) => m.ok).length} of ${models?.length} models answering. Greyed ones are down for now.`}
+                    : `${shownModels?.filter((m) => m.ok).length} of ${shownModels?.length} ${sectionMode ? "OpenAI " : ""}models answering. Greyed ones are down for now.`}
               </p>
             ) : null}
             <div className={a.sendRow}>
-              <span className={a.hint}>Enter sends · Shift+Enter for a new line{aboutPage && !passage ? ` · reading page ${aboutPage}` : ""}</span>
-              <Button variant="primary" onClick={() => void send()} disabled={!shown || waiting !== null || !draft.trim()}>
+              <span className={a.hint}>Enter sends · Shift+Enter for a new line{aboutPage && !passage && !sectionMode ? ` · reading page ${aboutPage}` : ""}</span>
+              <Button variant="primary" onClick={() => void send()} disabled={!shown || waiting !== null || !draft.trim() || (sectionMode && (sectionModel === "" || nIndexed === 0))}>
                 {waiting ? "Asking…" : "Ask"}
               </Button>
             </div>
@@ -345,7 +470,7 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
 
       <Dialog open={confirmNew} onClose={() => setConfirmNew(false)} title="Start a new chat?">
         <div className={a.dialog}>
-          <p>The conversation about this file is cleared here. A copy stays in storage, so nothing is lost for good.</p>
+          <p>{sectionMode ? "The conversation across this section's files is cleared here." : "The conversation about this file is cleared here."} A copy stays in storage, so nothing is lost for good.</p>
           <div className={a.dialogActions}>
             <Button variant="quiet" onClick={() => setConfirmNew(false)} disabled={clearing}>
               Cancel

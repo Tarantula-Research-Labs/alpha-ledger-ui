@@ -171,7 +171,7 @@ export async function removeUpload(section: StudySection, uploadPath: string): P
   await apiRequest(`/study/uploads?section=${section}&path=${encodeURIComponent(uploadPath)}`, { method: "DELETE" });
 }
 
-/* ---------- Ask Gemini about the open file ---------- */
+/* ---------- Ask about the open file (Gemini, or an OpenAI model when picked) ---------- */
 
 /** What a question is about: a course file from the repo, or an upload (known to the server by its path in the section). */
 export interface AskTarget {
@@ -216,7 +216,7 @@ interface ServerMessage {
   role: "user" | "model";
   text: string;
   at: string;
-  sig: string;
+  sig?: string;
   model?: string;
   fallback?: boolean;
   first_page?: number;
@@ -229,7 +229,7 @@ const toMessage = (m: ServerMessage): ChatMessage => ({
   role: m.role,
   text: m.text,
   at: m.at,
-  sig: m.sig,
+  sig: m.sig ?? "", // the conversation across a section has no file version
   model: m.model,
   fallback: m.fallback,
   firstPage: m.first_page,
@@ -289,6 +289,122 @@ export function modelLabel(name: string): string {
 /** Start a new chat about a file. The server keeps a dated copy of the old one. */
 export async function clearChat(t: AskTarget): Promise<void> {
   await apiRequest(`/study/chat?${targetQuery(t)}`, { method: "DELETE" });
+}
+
+/* ---------- Ask across the indexed files of a section (OpenAI's vector store) ---------- */
+
+export type IndexState = "none" | "queued" | "indexing" | "ready" | "outdated" | "failed";
+
+/** One file's place in the section's search index. Files that can't be indexed (images, tables) aren't listed. */
+export interface IndexEntry {
+  source: "repo" | "upload";
+  /** The path the server knows the file by (an upload's path inside its section, without "Uploads/"). */
+  path: string;
+  kind: StudyKind;
+  state: IndexState;
+  /** PDFs only: pages in the file, and how many of them had text. */
+  pages: number | null;
+  textPages: number | null;
+  at: string | null;
+  error: string | null;
+}
+
+interface ServerIndexEntry extends Omit<IndexEntry, "textPages"> {
+  text_pages: number | null;
+}
+
+const toIndexEntry = ({ text_pages, ...e }: ServerIndexEntry): IndexEntry => ({ ...e, textPages: text_pages });
+
+export const indexKey = (source: string, path: string) => `${source}|${path}`;
+export const isIndexable = (kind: StudyKind) => kind === "pdf" || kind === "notebook" || kind === "text";
+export const isIndexBusy = (e: IndexEntry) => e.state === "queued" || e.state === "indexing";
+
+async function getIndex(section: StudySection): Promise<IndexEntry[]> {
+  const r = await apiRequest<{ files: ServerIndexEntry[] }>(`/study/index?section=${section}`);
+  return r.files.map(toIndexEntry);
+}
+
+/**
+ * The search index of one section: every indexable file with its state. While a file is waiting or being indexed it asks the server
+ * again every few seconds. `enabled` is false when the server has no OpenAI models (then nothing is fetched).
+ */
+export function useIndex(section: StudySection, enabled: boolean) {
+  const [loaded, setLoaded] = useState<{ section: StudySection; files: IndexEntry[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [working, setWorking] = useState(false); // a button's request is on its way
+
+  const refresh = useCallback(async () => {
+    try {
+      const files = await getIndex(section);
+      setLoaded((l) => (l && l.section !== section ? l : { section, files }));
+      setError(null);
+    } catch (e) {
+      setError(errorText(e, "The index couldn't be read."));
+    }
+  }, [section]);
+
+  useEffect(() => {
+    if (enabled) void refresh();
+  }, [enabled, refresh]);
+
+  const files = loaded && loaded.section === section ? loaded.files : null;
+  const busy = files?.some(isIndexBusy) ?? false;
+  useEffect(() => {
+    if (!busy) return;
+    const t = setInterval(() => void refresh(), 4000);
+    return () => clearInterval(t);
+  }, [busy, refresh]);
+
+  // Run a button's request, then apply what the server answered.
+  async function act(run: () => Promise<(files: IndexEntry[]) => IndexEntry[]>) {
+    setWorking(true);
+    try {
+      const apply = await run();
+      setLoaded((l) => (l && l.section === section ? { section, files: apply(l.files) } : l));
+      setError(null);
+    } catch (e) {
+      setError(errorText(e, "That didn't work."));
+    } finally {
+      setWorking(false);
+    }
+  }
+  const replace = (e: IndexEntry) => (files: IndexEntry[]) => files.map((f) => (indexKey(f.source, f.path) === indexKey(e.source, e.path) ? e : f));
+
+  /** Put one file in the queue (or index it again). */
+  const start = (source: "repo" | "upload", path: string) =>
+    act(async () => replace(toIndexEntry(await apiRequest<ServerIndexEntry>("/study/index", { method: "POST", body: JSON.stringify({ section, source, path }) }))));
+  /** Queue every file that isn't indexed yet, failed, or changed since. */
+  const startAll = () =>
+    act(async () => {
+      const r = await apiRequest<{ files: ServerIndexEntry[] }>("/study/index/all", { method: "POST", body: JSON.stringify({ section }) });
+      return () => r.files.map(toIndexEntry);
+    });
+  /** Take a file out of the index. The file itself stays. */
+  const remove = (source: "repo" | "upload", path: string) =>
+    act(async () => {
+      await apiRequest(`/study/index?section=${section}&source=${source}&path=${encodeURIComponent(path)}`, { method: "DELETE" });
+      return (files) => files.map((f) => (f.source === source && f.path === path ? { ...f, state: "none", pages: null, textPages: null, at: null, error: null } : f));
+    });
+
+  return { files, error, working, start, startAll, remove, refresh };
+}
+
+export type IndexApi = ReturnType<typeof useIndex>;
+
+/** The saved conversation across a section's indexed files (it has no file version, so every message has an empty `sig`). */
+export async function loadSectionChat(section: StudySection): Promise<{ messages: ChatMessage[]; sig: string }> {
+  const r = await apiRequest<{ messages: ServerMessage[] }>(`/study/chat-section?section=${section}`);
+  return { messages: r.messages.map(toMessage), sig: "" };
+}
+
+/** Ask an OpenAI model a question across the section's indexed files. It answers with `[file path, p. N]` marks. */
+export async function askSection(section: StudySection, question: string, model: string): Promise<ChatMessage> {
+  const r = await apiRequest<{ message: ServerMessage }>("/study/ask-section", { method: "POST", body: JSON.stringify({ section, question, model }) });
+  return toMessage(r.message);
+}
+
+export async function clearSectionChat(section: StudySection): Promise<void> {
+  await apiRequest(`/study/chat-section?section=${section}`, { method: "DELETE" });
 }
 
 /** Everything one section shows: the repo's files (MScFE only) and the uploads. */

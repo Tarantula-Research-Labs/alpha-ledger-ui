@@ -1,4 +1,4 @@
-/* The Ask panel: Gemini's answers about the open file. A third column on wide screens; below 1400px it covers the right of the reader. */
+/* The Ask panel: answers about the open file, or across the section's indexed files. A third column on wide screens; below 1400px it covers the right of the reader. */
 
 .pane { position: absolute; inset: 0 0 0 auto; z-index: 6; width: min(100%, 460px); display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--panel); overflow: hidden; box-shadow: -6px 0 24px rgba(0, 0, 0, 0.35); }
 @media (min-width: 1400px) {
@@ -75,3 +75,13 @@
 .dialog { display: grid; gap: 14px; width: min(420px, 78vw); }
 .dialog p { margin: 0; }
 .dialogActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+/* The switch between the open file and all indexed files, and the index's state under it. */
+.modes { flex: none; display: flex; gap: 4px; padding: 8px 12px 0; }
+.mode { flex: 1; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.mode[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.mode:disabled { cursor: default; opacity: 0.6; }
+.indexBar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px 8px; border-bottom: 1px solid var(--line); min-height: 38px; }
+.indexText { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-xs); line-height: 1.4; overflow-wrap: anywhere; }
+.indexText[data-failed] { color: var(--red); }
+.indexError { margin: 0; padding: 6px 12px; color: var(--red); font-size: var(--fs-xs); line-height: 1.4; border-bottom: 1px solid var(--line); }

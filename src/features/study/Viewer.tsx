@@ -161,7 +161,7 @@ export function Viewer({ section, file, onOpened, onBrowse, onToggleFiles, full,
           )}
         </div>
         {file?.badge === "updated" && <span className={st.note}>Updated on GitHub</span>}
-        <Button variant="quiet" className={st.iconBtn} onClick={onAsk} aria-pressed={askOpen} aria-label="Ask Gemini" title="Ask Gemini">
+        <Button variant="quiet" className={st.iconBtn} onClick={onAsk} aria-pressed={askOpen} aria-label="Ask" title="Ask">
           <AskIcon />
         </Button>
         <Button variant="quiet" className={st.iconBtn} onClick={onToggleFull} aria-pressed={full} aria-label={full ? "Exit full screen" : "Full screen"} title={full ? "Exit full screen" : "Full screen"}>

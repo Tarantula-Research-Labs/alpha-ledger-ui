@@ -79,6 +79,15 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
     // The file's path decides what to load; the rest of the file object changing (a badge, say) must not reload it.
   }, [section, key, retry]);
 
+  function modelOption(m: ModelStatus) {
+    return (
+      <option key={m.name} value={m.name} disabled={!m.ok}>
+        {modelLabel(m.name)}
+        {m.ok ? (m.ms !== null ? ` · ${(m.ms / 1000).toFixed(1)}s` : "") : ` – ${m.reason ?? "not answering"}`}
+      </option>
+    );
+  }
+
   // Which models answer right now. The server keeps the result for five minutes, so asking again for every file costs nothing.
   async function runCheck(fresh: boolean, isLive: () => boolean = () => true) {
     if (fresh || models === null) setChecking(true);
@@ -300,12 +309,15 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
                 <span>Model</span>
                 <select className={`${inputClass} ${a.select}`} value={model} onChange={(e) => setModel(e.target.value)} disabled={waiting !== null} aria-label="Model">
                   <option value="auto">Auto (fastest answer)</option>
-                  {models?.map((m) => (
-                    <option key={m.name} value={m.name} disabled={!m.ok}>
-                      {modelLabel(m.name)}
-                      {m.ok ? (m.ms !== null ? ` · ${(m.ms / 1000).toFixed(1)}s` : "") : ` – ${m.reason ?? "not answering"}`}
-                    </option>
-                  ))}
+                  {/* With OpenAI set up, the models are listed under their provider; Auto only ever uses Gemini. */}
+                  {models?.some((m) => m.provider === "openai") ? (
+                    <>
+                      <optgroup label="Gemini">{models.filter((m) => m.provider !== "openai").map(modelOption)}</optgroup>
+                      <optgroup label="OpenAI (only when picked)">{models.filter((m) => m.provider === "openai").map(modelOption)}</optgroup>
+                    </>
+                  ) : (
+                    models?.map(modelOption)
+                  )}
                 </select>
               </label>
               <button type="button" className={a.link} onClick={() => void runCheck(true)} disabled={checking}>

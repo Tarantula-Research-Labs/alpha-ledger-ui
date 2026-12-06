@@ -259,11 +259,13 @@ export async function askStudy(t: AskTarget, question: string, pages?: { first: 
   return toMessage(r.message);
 }
 
-/** One Gemini model, and whether it answered the server's tiny test question. */
+/** One model (Gemini, or OpenAI when the server has it set up), and whether it answered the server's tiny test question. */
 export interface ModelStatus {
   name: string;
-  /** "main" = a flash model (raced for every question); "quick" = a lite model (the fallback). */
-  group: "main" | "quick";
+  /** "main" = a Gemini flash model (raced for every question); "quick" = a Gemini lite model (the fallback); "openai" = an OpenAI model (only used when picked). */
+  group: "main" | "quick" | "openai";
+  /** Missing on an older server: those models are all Gemini. */
+  provider?: "gemini" | "openai";
   ok: boolean;
   /** How long the test answer took, in milliseconds (null when it failed). */
   ms: number | null;

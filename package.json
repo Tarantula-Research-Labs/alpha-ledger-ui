@@ -30,6 +30,7 @@
     "@tiptap/react": "3.32.1",
     "@tiptap/starter-kit": "3.32.1",
     "codemirror": "6.0.2",
+    "jsmind": "0.9.1",
     "katex": "0.16.47",
     "marked": "18.1.2",
     "next": "16.4.5",

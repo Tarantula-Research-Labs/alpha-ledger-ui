@@ -3,12 +3,16 @@
 // Research records: free notes (findings, ideas, to-dos) tagged with experiments and their phases.
 // Notes show as a grid grouped by phase; click one to read it formatted, then Edit to change it.
 // Works with the server off; edits stay in this browser and sync to S3 when the server is on.
+import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import { Button, PageHeader } from "@/core/ui";
 import { RecordEditor } from "./RecordEditor";
 import { RecordView } from "./RecordView";
-import { docText, taskProgress, useRecords, type RecordKind, type ResearchRecord, type SyncState } from "./records";
+import { mapOutline, recordText, taskProgress, useRecords, type RecordKind, type ResearchRecord, type SyncState } from "./records";
 import r from "./records.module.css";
+
+// The mind map editor (and the jsMind library) load only when a mind map is opened.
+const MindMap = dynamic(() => import("./MindMap").then((m) => m.MindMap), { ssr: false, loading: () => <p className={r.empty}>Loading the mind map…</p> });
 
 const STATUS: Record<SyncState, string> = {
   synced: "Synced to S3",
@@ -26,6 +30,26 @@ const splitTag = (t: string) => {
 };
 const WHOLE = "__whole";
 const UNTAGGED = "__untagged";
+
+/** A mind map's card body in the grid: its centre and first branches as a short outline. */
+function MapOutline({ content }: { content: Record<string, unknown> }) {
+  const { root, branches, count } = mapOutline(content);
+  return (
+    <div className={`${r.prose} ${r.readOnly} ${r.cardBody}`}>
+      <p>
+        <b>{root || "Central idea"}</b>
+        {count > 1 && <span className={r.itemMeta}> · {count} nodes</span>}
+      </p>
+      <ul>
+        {branches.slice(0, 8).map((b, i) => (
+          <li key={i}>{b || "…"}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+const KIND_LABEL: Record<RecordKind, string> = { note: "", plan: "Plan · ", mindmap: "Mind map · " };
 
 /** "6 of 10 done" with a thin bar; nothing for a plan with no checkboxes yet. */
 function PlanProgress({ content }: { content: Record<string, unknown> }) {
@@ -69,7 +93,7 @@ export function RecordsPage({ phases }: { phases: Phase[] }) {
     const map = new Map<string, ResearchRecord[]>();
     const add = (key: string, rec: ResearchRecord) => map.set(key, [...(map.get(key) ?? []), rec]);
     for (const rec of records) {
-      if (q && !`${rec.title} ${docText(rec.content)}`.toLowerCase().includes(q)) continue;
+      if (q && !`${rec.title} ${recordText(rec)}`.toLowerCase().includes(q)) continue;
       if (fKind && rec.kind !== fKind) continue;
       const tags = rec.experiments.map(splitTag).filter((t) => (!fExp || t.exp === fExp) && (!fPhase || t.phase === fPhase));
       if (!rec.experiments.length) {
@@ -112,7 +136,7 @@ export function RecordsPage({ phases }: { phases: Phase[] }) {
     <>
       <PageHeader
         title="Research records"
-        sub="Findings, ideas, plans and to-dos, grouped by phase. Tags never change an experiment's files."
+        sub="Findings, ideas, plans, mind maps and to-dos, grouped by phase. Tags never change an experiment's files."
         actions={
           <span className={r.status} data-state={state} title={error ?? undefined}>
             <i />
@@ -132,6 +156,7 @@ export function RecordsPage({ phases }: { phases: Phase[] }) {
             + New note
           </Button>
           <Button onClick={() => make("plan")}>+ New plan</Button>
+          <Button onClick={() => make("mindmap")}>+ New mind map</Button>
           <input className={r.search} type="search" placeholder="Search records" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search records" />
           <select className={r.search} value={fExp} onChange={(e) => setFExp(e.target.value)} aria-label="Filter by experiment">
             <option value="">All experiments</option>
@@ -150,9 +175,10 @@ export function RecordsPage({ phases }: { phases: Phase[] }) {
             ))}
           </select>
           <select className={r.search} value={fKind} onChange={(e) => setFKind(e.target.value as RecordKind | "")} aria-label="Filter by kind">
-            <option value="">Notes and plans</option>
+            <option value="">All kinds</option>
             <option value="note">Notes</option>
             <option value="plan">Plans</option>
+            <option value="mindmap">Mind maps</option>
           </select>
           {open && (
             <button type="button" className={r.backBtn} onClick={() => show(null)}>
@@ -174,8 +200,8 @@ export function RecordsPage({ phases }: { phases: Phase[] }) {
                     {g.items.map((rec) => (
                       <button key={`${g.key}-${rec.id}`} type="button" className={r.card} onClick={() => show(rec.id)}>
                         <b className={r.cardTitle}>{rec.title || "Untitled"}</b>
-                        <span className={r.cardTags}>{rec.kind === "plan" ? "Plan · " : ""}{rec.experiments.map((t) => splitTag(t).exp).filter((v, i, a) => a.indexOf(v) === i).join(", ") || "No tags"}</span>
-                        <RecordView content={rec.content} className={r.cardBody} />
+                        <span className={r.cardTags}>{KIND_LABEL[rec.kind]}{rec.experiments.map((t) => splitTag(t).exp).filter((v, i, a) => a.indexOf(v) === i).join(", ") || "No tags"}</span>
+                        {rec.kind === "mindmap" ? <MapOutline content={rec.content} /> : <RecordView content={rec.content} className={r.cardBody} />}
                         {rec.kind === "plan" && <PlanProgress content={rec.content} />}
                         <span className={r.itemMeta}>
                           {when(rec.updated_at)}
@@ -248,7 +274,9 @@ export function RecordsPage({ phases }: { phases: Phase[] }) {
                   ))}
               </div>
               {open.kind === "plan" && <PlanProgress content={open.content} />}
-              {editing ? (
+              {open.kind === "mindmap" ? (
+                <MindMap key={`${open.id}:${revs[open.id] ?? 0}:${editing}`} content={open.content} editing={editing} onChange={(map) => update(open.id, { content: map })} />
+              ) : editing ? (
                 <RecordEditor key={`${open.id}:${revs[open.id] ?? 0}`} content={open.content} onChange={(doc) => update(open.id, { content: doc })} />
               ) : (
                 <RecordView content={open.content} />

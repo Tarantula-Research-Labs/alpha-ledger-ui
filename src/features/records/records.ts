@@ -7,14 +7,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiRequest } from "@/core/api";
 import { useLedger } from "@/data/LedgerProvider";
 
-/** What a record is: a free note, or a plan (a note that is mostly a checklist, with a progress count). */
-export type RecordKind = "note" | "plan";
+/** What a record is: a free note, a plan (a checklist with a progress count) or a mind map (jsMind node tree). */
+export type RecordKind = "note" | "plan" | "mindmap";
 
 export interface ResearchRecord {
   id: string;
   title: string;
   kind: RecordKind;
-  content: Record<string, unknown>; // TipTap document
+  content: Record<string, unknown>; // TipTap document (note, plan) or jsMind node tree (mindmap)
   experiments: string[]; // tags only; nothing is written into an experiment's folders
   created_at: string;
   updated_at: string;
@@ -30,6 +30,10 @@ const TAGS = "alpha-ledger:records:experiments:v1";
 const EMPTY_DOC = { type: "doc", content: [{ type: "paragraph" }] };
 // A new plan starts with one empty checkbox.
 const EMPTY_PLAN = { type: "doc", content: [{ type: "taskList", content: [{ type: "taskItem", attrs: { checked: false }, content: [{ type: "paragraph" }] }] }] };
+
+// A new mind map starts with one node.
+const EMPTY_MAP = { meta: { name: "mind", author: "", version: "1" }, format: "node_tree", data: { id: "root", topic: "Central idea" } };
+const START: Record<RecordKind, Record<string, unknown>> = { note: EMPTY_DOC, plan: EMPTY_PLAN, mindmap: EMPTY_MAP };
 
 /** Records saved before kinds existed have none; they are notes. */
 const withKind = (r: ResearchRecord): ResearchRecord => (r.kind ? r : { ...r, kind: "note" });
@@ -175,7 +179,7 @@ export function useRecords() {
   const create = useCallback(
     (experiments: string[] = [], kind: RecordKind = "note") => {
       const t = now();
-      const r: ResearchRecord = { id: newId(), title: "", kind, content: kind === "plan" ? EMPTY_PLAN : EMPTY_DOC, experiments, created_at: t, updated_at: t, deleted: false, synced: false };
+      const r: ResearchRecord = { id: newId(), title: "", kind, content: START[kind], experiments, created_at: t, updated_at: t, deleted: false, synced: false };
       commit([r, ...ref.current]);
       setState(server === "ready" ? "pending" : "offline");
       scheduleSync();
@@ -205,6 +209,29 @@ export function taskProgress(node: unknown): { done: number; total: number } {
     total += p.total;
   }
   return { done, total };
+}
+
+/** A mind map's nodes: the topic and the branches under it. */
+type MapNode = { topic?: string; children?: MapNode[] };
+const mapRoot = (content: unknown): MapNode | null => {
+  const d = (content as { data?: MapNode } | null)?.data;
+  return d && typeof d === "object" ? d : null;
+};
+const mapTopics = (n: MapNode): string => [n.topic ?? "", ...(n.children ?? []).map(mapTopics)].join(" ");
+const mapCount = (n: MapNode): number => 1 + (n.children ?? []).reduce((sum, c) => sum + mapCount(c), 0);
+
+/** The centre, the first branches and the node count of a mind map, for its card in the grid. */
+export function mapOutline(content: unknown): { root: string; branches: string[]; count: number } {
+  const root = mapRoot(content);
+  if (!root) return { root: "", branches: [], count: 0 };
+  return { root: root.topic ?? "", branches: (root.children ?? []).map((c) => c.topic ?? ""), count: mapCount(root) };
+}
+
+/** All the text of a record (a document's text, or every node of a mind map), for search. */
+export function recordText(rec: Pick<ResearchRecord, "kind" | "content">): string {
+  if (rec.kind !== "mindmap") return docText(rec.content);
+  const root = mapRoot(rec.content);
+  return root ? mapTopics(root) : "";
 }
 
 /** Plain text of a TipTap document, for search and the list preview. */

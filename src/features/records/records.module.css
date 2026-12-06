@@ -83,6 +83,16 @@ select.search { color-scheme: dark; }
 .progressBar { flex: 0 0 90px; height: 4px; border-radius: 999px; background: var(--chip-bg); overflow: hidden; }
 .progressBar i { display: block; height: 100%; background: var(--green); }
 
+/* Mind map (jsMind): the library draws <jmnode> elements; here they take the app's theme colours */
+.mapBox { height: 62vh; min-height: 360px; border: 1px solid var(--line); border-radius: 8px; background: var(--well-bg); overflow: hidden; }
+.mapBox :global(jmnode) { background-color: var(--chip-bg); color: var(--text); border: 1px solid var(--line); box-shadow: none; font: inherit; font-size: var(--fs-sm); }
+.mapBox :global(jmnode:hover) { background-color: var(--row-hover); color: var(--text); box-shadow: none; }
+.mapBox :global(jmnode.selected) { background-color: var(--accent-soft); border-color: var(--accent); color: var(--text); box-shadow: none; }
+.mapBox :global(jmnode.root) { font-size: var(--fs-md); font-weight: 600; }
+.mapBox :global(jmexpander) { background: var(--panel); color: var(--muted); border-color: var(--line); }
+.mapBox :global(.jsmind-editor) { padding: 4px 6px; border: 1px solid var(--accent); border-radius: 4px; background: var(--panel); color: var(--text); font: inherit; font-size: var(--fs-sm); }
+.mapHint { margin: 6px 0 0; color: var(--faint); font-size: var(--fs-xs); }
+
 /* Read view */
 .readOnly { min-height: 0; }
 .readOnly :global(input[type="checkbox"]) { pointer-events: none; }

@@ -1,6 +1,6 @@
 "use client";
 
-// Study: the course PDFs and notebooks that live in a GitHub repo (MScFE only), and the files you upload into
+// Study: the course PDFs and notebooks that live in a GitHub repo (MScFE, and a second repo in its own section), and the files you upload into
 // any section. The server keeps an index of the repo and caches whatever you open in S3. The repo stays the
 // source of truth for its files; an uploaded file lives only in S3.
 import { useCallback, useEffect, useState } from "react";
@@ -8,22 +8,24 @@ import { ApiError, apiRequest } from "@/core/api";
 import { useLedger } from "@/data/LedgerProvider";
 
 export type StudyKind = "pdf" | "notebook" | "image" | "text" | "table";
-export type StudySection = "mscfe" | "machine-learning" | "deep-learning" | "quantitative-research";
+export type StudySection = "mscfe" | "machine-learning" | "deep-learning" | "quantitative-research" | "ml-for-trading";
 
 // The Study sections. To add one: one line here, plus its page under app/(hub)/study.
-// Only MScFE reads a GitHub repo; every section takes uploads.
+// MScFE and Machine Learning For Trading each read a GitHub repo (the server's GITHUB_REPO and GITHUB_REPO2); every section takes uploads.
+// The second repo's files come with the section's id in front of their path, so the tree shows them in one folder named "ml-for-trading".
 export const STUDY_SECTIONS: { id: StudySection; label: string; href: string; hasRepo: boolean }[] = [
   { id: "mscfe", label: "MScFE", href: "/study", hasRepo: true },
   { id: "machine-learning", label: "Machine Learning", href: "/study/machine-learning", hasRepo: false },
   { id: "deep-learning", label: "Deep Learning", href: "/study/deep-learning", hasRepo: false },
   { id: "quantitative-research", label: "Quantitative Research", href: "/study/quantitative-research", hasRepo: false },
+  { id: "ml-for-trading", label: "Machine Learning For Trading - Stefan Jansen", href: "/study/ml-for-trading", hasRepo: true },
 ];
 
-/** In MScFE, uploaded files sit in this folder at the top of the tree, apart from the course repo's files. */
+/** In a section with a GitHub repo, uploaded files sit in this folder at the top of the tree, apart from the repo's files. */
 export const UPLOADS_FOLDER = "Uploads";
 
 export interface StudyFile {
-  /** Where the file sits in the tree. An upload in MScFE is under "Uploads/". */
+  /** Where the file sits in the tree. An upload in a section with a repo is under "Uploads/". */
   path: string;
   kind: StudyKind;
   sizeBytes: number;
@@ -93,7 +95,7 @@ const toTree = (t: ServerTree): StudyTree => ({
 });
 
 const toUploaded = (section: StudySection, u: ServerUpload): StudyFile => ({
-  path: section === "mscfe" ? `${UPLOADS_FOLDER}/${u.path}` : u.path,
+  path: STUDY_SECTIONS.find((x) => x.id === section)?.hasRepo ? `${UPLOADS_FOLDER}/${u.path}` : u.path,
   kind: u.kind,
   sizeBytes: u.size_bytes,
   updatedAt: u.created_at,
@@ -104,8 +106,8 @@ const toUploaded = (section: StudySection, u: ServerUpload): StudyFile => ({
 });
 
 /** Compare the GitHub repo with the server's index. Downloads nothing. */
-export async function syncStudy(): Promise<SyncResult> {
-  const r = await apiRequest<ServerSync>("/study/sync", { method: "POST" });
+export async function syncStudy(section: StudySection): Promise<SyncResult> {
+  const r = await apiRequest<ServerSync>(`/study/sync?section=${section}`, { method: "POST" });
   return { firstSync: r.first_sync, total: r.total, new: r.new, updated: r.updated, removed: r.removed };
 }
 
@@ -407,7 +409,7 @@ export async function clearSectionChat(section: StudySection): Promise<void> {
   await apiRequest(`/study/chat-section?section=${section}`, { method: "DELETE" });
 }
 
-/** Everything one section shows: the repo's files (MScFE only) and the uploads. */
+/** Everything one section shows: its repo's files (sections with a repo) and the uploads. */
 export function useStudyFiles(section: StudySection) {
   const { server } = useLedger();
   const hasRepo = STUDY_SECTIONS.find((x) => x.id === section)?.hasRepo ?? false;
@@ -418,7 +420,7 @@ export function useStudyFiles(section: StudySection) {
   const refresh = useCallback(async () => {
     try {
       const [repo, up] = await Promise.all([
-        hasRepo ? apiRequest<ServerTree>("/study/tree") : Promise.resolve(null),
+        hasRepo ? apiRequest<ServerTree>(`/study/tree?section=${section}`) : Promise.resolve(null),
         apiRequest<{ files: ServerUpload[] }>(`/study/uploads?section=${section}`),
       ]);
       const base = repo ? toTree(repo) : { lastSyncedAt: null, files: [] };

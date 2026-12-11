@@ -20,8 +20,8 @@ const plural = (n: number, word: string) => `${n} ${word}`;
 const summary = (r: SyncResult) =>
   r.firstSync ? `${plural(r.total, "files")} found` : `${plural(r.new, "new")}, ${plural(r.updated, "updated")}, ${plural(r.removed, "removed")}`;
 
-// One Study section: a folder tree on the left, the reader on the right. MScFE also lists the course PDFs and
-// notebooks from the GitHub repo (with Sync); every section takes uploads.
+// One Study section: a folder tree on the left, the reader on the right. A section with a GitHub repo (MScFE, Machine Learning For
+// Trading) also lists the repo's PDFs and notebooks (with Sync); every section takes uploads.
 // On tablets and phones the tree is a panel that slides over the reader (the Files button).
 // The Ask button opens the Ask panel: a third column on wide screens, over the reader on smaller ones.
 export function StudyPage({ section: sectionId }: { section: StudySection }) {
@@ -136,7 +136,7 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
     setSyncing(true);
     if (noteTimer.current) clearTimeout(noteTimer.current);
     try {
-      const r = await syncStudy();
+      const r = await syncStudy(section.id);
       await refresh();
       setSyncNote({ text: summary(r), failed: false });
       noteTimer.current = setTimeout(() => setSyncNote(null), 10_000);
@@ -209,7 +209,7 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
     <div className={st.page}>
       <PageHeader
         title={section.label}
-        sub={section.hasRepo ? "Course files from your GitHub repo (PDFs, notebooks, Markdown, CSV, Excel), and files you upload. Sync after you push new material." : "Files you upload: PDFs, notebooks, images, text, CSV and Excel."}
+        sub={section.hasRepo ? "Files from the section's GitHub repo (PDFs, notebooks, Markdown, CSV, Excel), and files you upload. Sync to pick up new material." : "Files you upload: PDFs, notebooks, images, text, CSV and Excel."}
         actions={actions}
       />
       <ServerGate>

@@ -85,3 +85,12 @@
 .indexText { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-xs); line-height: 1.4; overflow-wrap: anywhere; }
 .indexText[data-failed] { color: var(--red); }
 .indexError { margin: 0; padding: 6px 12px; color: var(--red); font-size: var(--fs-xs); line-height: 1.4; border-bottom: 1px solid var(--line); }
+
+/* The mic next to Ask: lit and pulsing while the browser is listening. */
+.sendButtons { display: flex; align-items: center; gap: 8px; flex: none; }
+.mic { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: none; color: var(--muted); cursor: pointer; }
+.mic:hover:not(:disabled), .mic:focus-visible { color: var(--text); background: var(--row-hover); }
+.mic:disabled { opacity: 0.5; cursor: default; }
+.mic[aria-pressed="true"] { border-color: var(--red); color: var(--red); animation: micPulse 1.3s ease-in-out infinite; }
+@keyframes micPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(240, 80, 90, 0.45); } 50% { box-shadow: 0 0 0 6px rgba(240, 80, 90, 0); } }
+@media (prefers-reduced-motion: reduce) { .mic[aria-pressed="true"] { animation: none; } }

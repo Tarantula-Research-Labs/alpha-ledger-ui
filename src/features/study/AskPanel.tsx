@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Dialog, inputClass } from "@/core/ui";
 import { GearSpinner } from "@/core/ui/GearSpinner";
 import type { Cite } from "./AskMarkdown";
+import { useDictation } from "./useDictation";
 import { askSection, askStudy, askTargetOf, checkModels, clearChat, clearSectionChat, errorText, fileName, indexKey, isIndexable, isIndexBusy, loadChat, loadSectionChat, modelLabel, useIndex, type ChatMessage, type IndexEntry, type ModelStatus, type Passage, type StudyFile, type StudySection } from "./study";
 import a from "./ask.module.css";
 
@@ -168,8 +169,15 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
     if (el) el.scrollTop = el.scrollHeight;
   }, [shown?.messages.length, waiting]);
 
-  async function send() {
-    const question = draft.trim();
+  // The mic: what is said lands in the box (the question is then sent by Ask, or by saying "send it").
+  const sendRef = useRef<(spoken?: string) => Promise<void>>(async () => {});
+  const dictation = useDictation({ lang: "en-IN", onText: setDraft, onSend: (text) => { setDraft(text); void sendRef.current(text); } });
+  const stopDictation = dictation.stop;
+  useEffect(() => stopDictation(), [key, stopDictation]); // another file or mode: the mic switches off
+
+  async function send(spoken?: string) {
+    stopDictation();
+    const question = (spoken ?? draft).trim();
     if (!key || !shown || waiting || !question) return;
     if (sectionMode) {
       if (!sectionModel) return;
@@ -216,6 +224,8 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
       setPending((p) => (p && p.key === key ? null : p));
     }
   }
+
+  sendRef.current = send;
 
   async function startNew() {
     if (!key || (!sectionMode && !target)) return;
@@ -408,9 +418,10 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
               className={`${inputClass} ${a.box}`}
               rows={3}
               value={draft}
-              placeholder={sectionMode ? "Ask across the indexed files…" : passage ? "Ask about this passage…" : "Ask about this file…"}
+              placeholder={dictation.listening ? "Listening…" : sectionMode ? "Ask across the indexed files…" : passage ? "Ask about this passage…" : "Ask about this file…"}
               aria-label="Your question"
               maxLength={4000}
+              readOnly={dictation.listening}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
                 // Enter sends; Shift+Enter starts a new line. (Not while an input method is still composing a word.)
@@ -458,11 +469,36 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
                     : `${shownModels?.filter((m) => m.ok).length} of ${shownModels?.length} ${sectionMode ? "OpenAI " : ""}models answering. Greyed ones are down for now.`}
               </p>
             ) : null}
+            {dictation.error && (
+              <p className={a.error} role="alert">
+                {dictation.error}
+              </p>
+            )}
             <div className={a.sendRow}>
-              <span className={a.hint}>Enter sends · Shift+Enter for a new line{aboutPage && !passage && !sectionMode ? ` · reading page ${aboutPage}` : ""}</span>
-              <Button variant="primary" onClick={() => void send()} disabled={!shown || waiting !== null || !draft.trim() || (sectionMode && (sectionModel === "" || nIndexed === 0))}>
-                {waiting ? "Asking…" : "Ask"}
-              </Button>
+              <span className={a.hint} role={dictation.listening ? "status" : undefined}>
+                {dictation.listening
+                  ? "Listening… say “send it” to ask, or tap the mic to stop."
+                  : `Enter sends · Shift+Enter for a new line${aboutPage && !passage && !sectionMode ? ` · reading page ${aboutPage}` : ""}`}
+              </span>
+              <div className={a.sendButtons}>
+                <button
+                  type="button"
+                  className={a.mic}
+                  aria-pressed={dictation.listening}
+                  aria-label={dictation.listening ? "Stop dictating" : "Dictate your question"}
+                  title={dictation.supported ? (dictation.listening ? "Stop dictating" : "Dictate your question: your browser turns speech into text") : "This browser can't do voice input. Chrome, Edge or Safari can."}
+                  onClick={() => (dictation.listening ? dictation.stop() : dictation.start(draft))}
+                  disabled={!dictation.supported || !shown || waiting !== null}
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="9" y="3" width="6" height="11" rx="3" />
+                    <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+                  </svg>
+                </button>
+                <Button variant="primary" onClick={() => void send()} disabled={!shown || waiting !== null || !draft.trim() || (sectionMode && (sectionModel === "" || nIndexed === 0))}>
+                  {waiting ? "Asking…" : "Ask"}
+                </Button>
+              </div>
             </div>
           </div>
         </>

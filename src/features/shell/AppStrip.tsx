@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { DriveIcon, ExperimentsIcon, PlaylistsIcon, RecordsIcon, StudyIcon } from "@/core/ui/icons";
+import { ChatIcon, DriveIcon, ExperimentsIcon, PlaylistsIcon, RecordsIcon, StudyIcon } from "@/core/ui/icons";
 import s from "./shell.module.css";
 
 // Pages in the strip. To add one: one line here (plus its page under app/(hub)).
@@ -12,6 +12,7 @@ const NAV = [
   { href: "/records", label: "Research records", Icon: RecordsIcon },
   { href: "/study", label: "Study", Icon: StudyIcon },
   { href: "/playlists", label: "Playlists", Icon: PlaylistsIcon },
+  { href: "/chat", label: "Chat", Icon: ChatIcon },
 ];
 
 // The pages, as a slim icon strip under the header with tooltips (a bottom bar on phones).

@@ -9,11 +9,11 @@ import s from "./shell.module.css";
 
 // Frame for pages outside any one experiment (experiments list, Drive, research records, server status):
 // the header on top, the page strip on the left, content on the right.
-// The Study and Playlists pages use the full width: one for reading, the other for the player.
+// The Study, Playlists and Chat pages use the full width: for reading, for the player, and for the conversation.
 export function HubShell({ children }: { children: ReactNode }) {
   const { theme } = useTheme();
   const path = usePathname();
-  const wide = path.startsWith("/study") || path.startsWith("/playlists");
+  const wide = path.startsWith("/study") || path.startsWith("/playlists") || path.startsWith("/chat");
   return (
     <div className={s.hub} data-theme={theme}>
       <a href="#main" className={s.skip}>

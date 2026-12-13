@@ -6,7 +6,7 @@ import { Button, Dialog, inputClass } from "@/core/ui";
 import { GearSpinner } from "@/core/ui/GearSpinner";
 import type { Cite } from "./AskMarkdown";
 import { useDictation } from "./useDictation";
-import { askSection, askStudy, askTargetOf, checkModels, clearChat, clearSectionChat, errorText, fileName, indexKey, isIndexable, isIndexBusy, loadChat, loadSectionChat, modelLabel, useIndex, type ChatMessage, type IndexEntry, type ModelStatus, type Passage, type StudyFile, type StudySection } from "./study";
+import { askIndexed, askSection, askStudy, askTargetOf, checkModels, clearChat, clearSectionChat, errorText, fileName, indexKey, isIndexable, isIndexBusy, loadChat, loadSectionChat, modelLabel, useIndex, type ChatMessage, type IndexEntry, type ModelStatus, type Passage, type StudyFile, type StudySection } from "./study";
 import a from "./ask.module.css";
 
 // KaTeX and the Markdown renderer are only fetched when the first answer is shown.
@@ -19,7 +19,7 @@ type Chat = { key: string; messages: ChatMessage[]; sig: string };
 type Loading = { key: string; error: string | null };
 
 const pagesLabel = (m: ChatMessage) =>
-  m.firstPage !== undefined && m.lastPage !== undefined && m.firstPage === m.lastPage ? `Page ${m.firstPage}` : m.firstPage !== undefined && m.lastPage !== undefined ? `Pages ${m.firstPage}–${m.lastPage}` : m.page !== undefined ? `Page ${m.page}` : null;
+  m.indexed ? "Index search" : m.firstPage !== undefined && m.lastPage !== undefined && m.firstPage === m.lastPage ? `Page ${m.firstPage}` : m.firstPage !== undefined && m.lastPage !== undefined ? `Pages ${m.firstPage}–${m.lastPage}` : m.page !== undefined ? `Page ${m.page}` : null;
 
 interface Props {
   section: StudySection;
@@ -59,7 +59,7 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState<{ key: string; question: string } | null>(null);
   const [error, setError] = useState<{ key: string; text: string } | null>(null);
-  const [scope, setScope] = useState<"page" | "all" | "range">("page");
+  const [scope, setScope] = useState<"page" | "all" | "range" | "index">("page");
   const [first, setFirst] = useState("1");
   const [last, setLast] = useState("");
   const [confirmNew, setConfirmNew] = useState(false);
@@ -163,6 +163,16 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
   const nFailed = entries.filter((e) => e.state === "failed").length;
   // A passage knows its own page; otherwise a PDF question carries the page being read.
   const aboutPage = passage?.page ?? (isPdf ? page : null);
+  // "Search the index": the open file's own passages in the search index, for an OpenAI model. Not with a selected passage.
+  const picked = models?.find((m) => m.name === model);
+  const canSearch = !sectionMode && !passage && !!file && picked?.provider === "openai" && (entry?.state === "ready" || entry?.state === "outdated");
+  const searching = canSearch && scope === "index";
+  const how = searching ? "index" : isPdf ? (scope === "index" ? "page" : scope) : "all"; // what the Read list shows
+  const showRead = isPdf || canSearch;
+  // Another model (or a file that isn't indexed) takes "Search the index" away: back to the page being read.
+  useEffect(() => {
+    if (scope === "index" && !canSearch) setScope("page");
+  }, [scope, canSearch]);
 
   useEffect(() => {
     const el = list.current;
@@ -197,10 +207,27 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
       return;
     }
     if (!file || !target) return;
+    if (searching) {
+      if (!picked) return;
+      setError(null);
+      setPending({ key, question });
+      setDraft("");
+      try {
+        const reply = await askIndexed(target, question, picked.name);
+        const asked: ChatMessage = { role: "user", text: question, at: new Date().toISOString(), sig: reply.sig, indexed: true };
+        setChat((c) => (c && c.key === key ? { ...c, messages: [...c.messages, asked, reply] } : c));
+      } catch (e) {
+        if (keyRef.current === key) setDraft((d) => d || question);
+        setError({ key, text: errorText(e, "Couldn't get an answer.") });
+      } finally {
+        setPending((p) => (p && p.key === key ? null : p));
+      }
+      return;
+    }
     let range: { first: number; last: number } | undefined;
-    if (isPdf && scope === "page" && aboutPage) {
+    if (isPdf && how === "page" && aboutPage) {
       range = { first: aboutPage, last: aboutPage }; // only the page being read goes to Gemini
-    } else if (isPdf && scope === "range") {
+    } else if (isPdf && how === "range") {
       const f = Number(first);
       const l = Number(last);
       if (!Number.isInteger(f) || !Number.isInteger(l) || f < 1 || l < f || l > (pages ?? 0)) {
@@ -367,7 +394,7 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
                   <p>{waiting.question}</p>
                 </div>
                 <div className={a.model}>
-                  <GearSpinner label={sectionMode ? "Searching the indexed files… this can take up to a minute and a half." : "Reading the file… this can take up to a minute when the model is busy."} />
+                  <GearSpinner label={sectionMode || searching ? "Searching the index… this can take up to a minute and a half." : "Reading the file… this can take up to a minute when the model is busy."} />
                 </div>
               </>
             )}
@@ -379,19 +406,20 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
                 {failure}
               </p>
             )}
-            {isPdf && (
+            {showRead && (
               <div className={a.scope}>
-                <span className={`${a.hint} ${a.scopeHint}`}>This PDF has {pages} pages.</span>
-                <label>
-                  <input type="radio" name="ask-scope" checked={scope === "page"} onChange={() => setScope("page")} /> Current page{aboutPage ? ` (${aboutPage})` : ""}
+                <label className={a.modelLabel}>
+                  <span>Read</span>
+                  <select className={`${inputClass} ${a.select}`} value={how} onChange={(e) => setScope(e.target.value as typeof scope)} disabled={waiting !== null} aria-label="What to read">
+                    {isPdf && <option value="page">Current page{aboutPage ? ` (${aboutPage})` : ""}</option>}
+                    <option value="all">Whole file</option>
+                    {isPdf && <option value="range">Pages…</option>}
+                    {canSearch && <option value="index">Search the index</option>}
+                  </select>
                 </label>
-                <label>
-                  <input type="radio" name="ask-scope" checked={scope === "all"} onChange={() => setScope("all")} /> Whole file
-                </label>
-                <label>
-                  <input type="radio" name="ask-scope" checked={scope === "range"} onChange={() => setScope("range")} /> Pages
-                </label>
-                {scope === "range" && (
+                {isPdf && !searching && <span className={a.hint}>{pages} pages</span>}
+                {searching && <span className={a.hint}>Searches this file's text in the index; formulas and figures are not read.</span>}
+                {how === "range" && (
                   <span className={a.range}>
                     <input className={inputClass} type="number" inputMode="numeric" min={1} max={pages ?? undefined} value={first} onChange={(e) => setFirst(e.target.value)} aria-label="First page" />
                     <span>–</span>

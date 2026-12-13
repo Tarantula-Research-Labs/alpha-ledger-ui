@@ -199,6 +199,8 @@ export interface ChatMessage {
   lastPage?: number;
   page?: number;
   quote?: string;
+  /** Messages from searching the file's passages in the index (not from reading the file). */
+  indexed?: boolean;
 }
 
 /** A passage selected in the PDF, and the page it is on. */
@@ -225,6 +227,7 @@ interface ServerMessage {
   last_page?: number;
   page?: number;
   quote?: string;
+  indexed?: boolean;
 }
 
 const toMessage = (m: ServerMessage): ChatMessage => ({
@@ -238,6 +241,7 @@ const toMessage = (m: ServerMessage): ChatMessage => ({
   lastPage: m.last_page,
   page: m.page,
   quote: m.quote,
+  indexed: m.indexed,
 });
 
 const targetQuery = (t: AskTarget) => `section=${t.section}&source=${t.source}&path=${encodeURIComponent(t.path)}`;
@@ -258,6 +262,12 @@ export async function askStudy(t: AskTarget, question: string, pages?: { first: 
     method: "POST",
     body: JSON.stringify({ ...t, question, first_page: pages?.first, last_page: pages?.last, model, page: about?.page, quote: about?.quote }),
   });
+  return toMessage(r.message);
+}
+
+/** Ask an OpenAI model about one indexed file: only that file's passages in the search index are searched. */
+export async function askIndexed(t: AskTarget, question: string, model: string): Promise<ChatMessage> {
+  const r = await apiRequest<{ message: ServerMessage }>("/study/ask-indexed", { method: "POST", body: JSON.stringify({ ...t, question, model }) });
   return toMessage(r.message);
 }
 

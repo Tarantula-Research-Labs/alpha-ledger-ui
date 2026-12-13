@@ -32,7 +32,7 @@ function pickModel(models: ModelStatus[], current: string): string {
 
 // Chat: free conversations with a model (My chats), and the conversations kept by Study's Ask panel (Book and notes chats), apart from each other.
 export function ChatsPage() {
-  const { free, books, error, reload, setFree } = useChatLists();
+  const { free, books, error, reload, reloadBooks, setFree } = useChatLists();
   const [sel, setSel] = useState<Selected>(null);
   const [views, setViews] = useState(0);
   const [models, setModels] = useState<ModelStatus[] | null>(null);
@@ -181,7 +181,7 @@ export function ChatsPage() {
                   onBack={() => setSel(null)}
                 />
               ) : (
-                <BookChatView key={bookKey(sel.chat)} chat={sel.chat} onBack={() => setSel(null)} />
+                <BookChatView key={bookKey(sel.chat)} chat={sel.chat} models={models} checking={checking} checkFailed={checkFailed} model={model} onModel={chooseModel} onRecheck={() => void runCheck(true)} onAsked={() => void reloadBooks()} onBack={() => setSel(null)} />
               )}
             </section>
           </div>

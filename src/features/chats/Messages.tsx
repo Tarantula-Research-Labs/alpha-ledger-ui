@@ -15,6 +15,10 @@ export interface Line {
   role: "user" | "model";
   text: string;
   model?: string;
+  /** A small label on a question: the page it was about, or "Index search". */
+  tag?: string | null;
+  /** A passage the question was about. */
+  quote?: string;
 }
 
 /** A conversation as bubbles: your questions on the right, typeset answers on the left. `children` goes below the last message (a waiting spinner). */
@@ -33,6 +37,8 @@ export function Messages({ lines, empty, children }: { lines: Line[]; empty?: Re
       {lines.map((m, i) =>
         m.role === "user" ? (
           <div key={i} className={a.user}>
+            {m.tag && <span className={a.tag}>{m.tag}</span>}
+            {m.quote && <blockquote className={a.quote}>{m.quote}</blockquote>}
             <p>{m.text}</p>
           </div>
         ) : (

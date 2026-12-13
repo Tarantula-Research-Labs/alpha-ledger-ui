@@ -85,6 +85,15 @@ export function useChatLists() {
   const [books, setBooks] = useState<BookChat[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  /** Read the book chats again (after one was continued here, so the list shows its new place and title). */
+  const reloadBooks = useCallback(async () => {
+    try {
+      setBooks(await listBookChats());
+    } catch {
+      // the list stays as it was
+    }
+  }, []);
+
   const reload = useCallback(async () => {
     setError(null);
     const [f, b] = await Promise.allSettled([listChats(), listBookChats()]);
@@ -99,7 +108,7 @@ export function useChatLists() {
     void reload();
   }, [server, reload]);
 
-  return { free, books, error, reload, setFree };
+  return { free, books, error, reload, reloadBooks, setFree };
 }
 
 /** "Today 14:05", "Yesterday", "12 Dec" … a short time for a list. */

@@ -1,23 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, Dialog, inputClass } from "@/core/ui";
 import { GearSpinner } from "@/core/ui/GearSpinner";
-import { modelLabel, errorText, type ModelStatus } from "@/features/study/study";
-import { useDictation } from "@/features/study/useDictation";
+import { errorText } from "@/features/study/study";
 import a from "@/features/study/ask.module.css";
 import { askFreeChat, createChat, deleteFreeChat, loadFreeChat, renameFreeChat, type FreeChat, type FreeMessage } from "./chats";
+import { Composer, type ModelPick } from "./Composer";
 import { Messages } from "./Messages";
 import c from "./chats.module.css";
-
-export interface ModelPick {
-  models: ModelStatus[] | null;
-  checking: boolean;
-  checkFailed: boolean;
-  model: string;
-  onModel: (name: string) => void;
-  onRecheck: () => void;
-}
 
 interface Props extends ModelPick {
   /** The chat to open; null = a new chat, which is only made on the server when the first question is sent (the page keeps passing null then, so nothing reloads). */
@@ -31,13 +22,6 @@ interface Props extends ModelPick {
   onBack: () => void;
 }
 
-const modelOption = (m: ModelStatus) => (
-  <option key={m.name} value={m.name} disabled={!m.ok}>
-    {modelLabel(m.name)}
-    {m.ok ? (m.ms !== null ? ` · ${(m.ms / 1000).toFixed(1)}s` : "") : ` – ${m.reason ?? "not answering"}`}
-  </option>
-);
-
 // One free chat: the conversation, the model to ask and the box for the question. Opened again with another chatId, it starts over (the page keys it).
 export function ChatView({ chatId, title, models, checking, checkFailed, model, onModel, onRecheck, onCreated, onChanged, onDeleted, onBack }: Props) {
   const [id, setId] = useState(chatId);
@@ -45,7 +29,6 @@ export function ChatView({ chatId, title, models, checking, checkFailed, model, 
   const [messages, setMessages] = useState<FreeMessage[] | null>(chatId ? null : []);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
-  const [draft, setDraft] = useState("");
   const [waiting, setWaiting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -68,22 +51,9 @@ export function ChatView({ chatId, title, models, checking, checkFailed, model, 
     };
   }, [chatId, retry]);
 
-  const sendRef = useRef<(spoken?: string) => Promise<void>>(async () => {});
-  const dictation = useDictation({
-    lang: "en-IN",
-    onText: setDraft,
-    onSend: (text) => {
-      setDraft(text);
-      void sendRef.current(text);
-    },
-  });
-  const stopDictation = dictation.stop;
-  useEffect(() => stopDictation, [stopDictation]);
-
-  async function send(spoken?: string) {
-    stopDictation();
-    const question = (spoken ?? draft).trim();
-    if (!question || waiting !== null || messages === null || !model) return;
+  // Sends a question; true when it was answered (the box is emptied), false when it failed (the question stays in the box).
+  async function ask(question: string): Promise<boolean> {
+    if (waiting !== null || messages === null) return false;
     setWaiting(question);
     setError(null);
     try {
@@ -97,15 +67,15 @@ export function ChatView({ chatId, title, models, checking, checkFailed, model, 
       const r = await askFreeChat(target, question, model);
       setMessages((m) => [...(m ?? []), { role: "user", text: question, at: r.message.at }, r.message]);
       setName(r.chat.title);
-      setDraft("");
       onChanged(r.chat);
+      return true;
     } catch (e) {
       setError(errorText(e, "The question couldn't be asked."));
+      return false;
     } finally {
       setWaiting(null);
     }
   }
-  sendRef.current = send;
 
   async function rename() {
     if (!id || renaming === null || !renaming.trim()) return;
@@ -137,7 +107,6 @@ export function ChatView({ chatId, title, models, checking, checkFailed, model, 
     }
   }
 
-  const pickable = models?.some((m) => m.ok) ?? false;
   return (
     <>
       <div className={c.mainHead}>
@@ -184,81 +153,7 @@ export function ChatView({ chatId, title, models, checking, checkFailed, model, 
             )}
           </Messages>
 
-          <div className={a.compose}>
-            {error && (
-              <p className={a.error} role="alert">
-                {error}
-              </p>
-            )}
-            <textarea
-              className={`${inputClass} ${a.box}`}
-              rows={3}
-              value={draft}
-              placeholder={dictation.listening ? "Listening…" : "Ask anything…"}
-              aria-label="Your question"
-              maxLength={4000}
-              readOnly={dictation.listening || waiting !== null}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                // Enter sends; Shift+Enter starts a new line. (Not while an input method is still composing a word.)
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  void send();
-                }
-              }}
-            />
-            <div className={a.modelRow}>
-              <label className={a.modelLabel}>
-                <span>Model</span>
-                <select className={`${inputClass} ${a.select}`} value={model} onChange={(e) => onModel(e.target.value)} disabled={waiting !== null} aria-label="Model">
-                  {model === "" && <option value="">No model is answering</option>}
-                  <optgroup label="Gemini">{models?.filter((m) => m.provider !== "openai").map(modelOption)}</optgroup>
-                  <optgroup label="OpenAI">{models?.filter((m) => m.provider === "openai").map(modelOption)}</optgroup>
-                </select>
-              </label>
-              <button type="button" className={a.link} onClick={onRecheck} disabled={checking}>
-                {checking ? "Checking…" : "Recheck"}
-              </button>
-            </div>
-            <p className={a.hint}>
-              {checking && models === null
-                ? "Checking which models answer…"
-                : checkFailed && models === null
-                  ? "Couldn't check the models. Try Recheck."
-                  : models && !pickable
-                    ? "No model is answering right now. Try Recheck in a moment."
-                    : "You pick the model for each chat; there is no Auto here."}
-            </p>
-            {dictation.error && (
-              <p className={a.error} role="alert">
-                {dictation.error}
-              </p>
-            )}
-            <div className={a.sendRow}>
-              <span className={a.hint} role={dictation.listening ? "status" : undefined}>
-                {dictation.listening ? "Listening… say “send it” to ask, or tap the mic to stop." : "Enter sends · Shift+Enter for a new line"}
-              </span>
-              <div className={a.sendButtons}>
-                <button
-                  type="button"
-                  className={a.mic}
-                  aria-pressed={dictation.listening}
-                  aria-label={dictation.listening ? "Stop dictating" : "Dictate your question"}
-                  title={dictation.supported ? (dictation.listening ? "Stop dictating" : "Dictate your question: your browser turns speech into text") : "This browser can't do voice input. Chrome, Edge or Safari can."}
-                  onClick={() => (dictation.listening ? dictation.stop() : dictation.start(draft))}
-                  disabled={!dictation.supported || waiting !== null}
-                >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <rect x="9" y="3" width="6" height="11" rx="3" />
-                    <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-                  </svg>
-                </button>
-                <Button variant="primary" onClick={() => void send()} disabled={waiting !== null || !draft.trim() || !model}>
-                  {waiting !== null ? "Asking…" : "Ask"}
-                </Button>
-              </div>
-            </div>
-          </div>
+          <Composer placeholder="Ask anything…" onAsk={ask} waiting={waiting !== null} error={error} models={models} checking={checking} checkFailed={checkFailed} model={model} onModel={onModel} onRecheck={onRecheck} />
         </>
       )}
 

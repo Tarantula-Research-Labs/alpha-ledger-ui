@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Button, inputClass } from "@/core/ui";
+import { clearDraft, useDraft } from "@/core/remember";
 import { modelLabel, type ModelStatus } from "@/features/study/study";
 import { useDictation } from "@/features/study/useDictation";
 import a from "@/features/study/ask.module.css";
@@ -23,6 +24,8 @@ const modelOption = (m: ModelStatus) => (
 );
 
 interface Props extends ModelPick {
+  /** Where an unsent question is kept in this browser (one per chat); null keeps it in memory only. */
+  draftKey: string | null;
   placeholder: string;
   /** Sends the question; true when it was answered (the box is then emptied), false when it failed (the question stays in the box). */
   onAsk: (question: string) => Promise<boolean>;
@@ -34,8 +37,8 @@ interface Props extends ModelPick {
 }
 
 // The question box of the Chat page: the text, the mic, the model to ask and the Ask button. Used by free chats and by book chats.
-export function Composer({ placeholder, onAsk, waiting, error, note, models, checking, checkFailed, model, onModel, onRecheck }: Props) {
-  const [draft, setDraft] = useState("");
+export function Composer({ draftKey, placeholder, onAsk, waiting, error, note, models, checking, checkFailed, model, onModel, onRecheck }: Props) {
+  const [draft, setDraft] = useDraft(draftKey);
   const sendRef = useRef<(spoken?: string) => Promise<void>>(async () => {});
   const dictation = useDictation({
     lang: "en-IN",
@@ -52,7 +55,10 @@ export function Composer({ placeholder, onAsk, waiting, error, note, models, che
     stopDictation();
     const question = (spoken ?? draft).trim();
     if (!question || waiting || !model) return;
-    if (await onAsk(question)) setDraft("");
+    if (await onAsk(question)) {
+      clearDraft(draftKey); // the key the question was written under (a new chat gets its own key once it is made)
+      setDraft("");
+    }
   }
   sendRef.current = send;
 

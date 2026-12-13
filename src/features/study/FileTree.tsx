@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { inputClass } from "@/core/ui";
+import { readRemembered, writeRemembered } from "@/core/remember";
 import { buildFolders, fileName, startOpen, type Folder, type StudyFile } from "./study";
 import st from "./study.module.css";
 
@@ -65,10 +66,18 @@ function Branch({ folder, open, toggle, forceOpen, selected, onSelect }: BranchP
 }
 
 // The course folders as a tree, with a search box (and, on desktop, a button that folds the list away). Folders start closed (except a lone top folder).
-export function FileTree({ files, selected, onSelect, onFold }: { files: StudyFile[]; selected: string | null; onSelect: (path: string) => void; onFold?: () => void }) {
-  const [query, setQuery] = useState("");
-  const [open, setOpen] = useState<Set<string>>(() => startOpen(buildFolders(files)));
+// The open folders and the search text are kept per section (memoryKey), so they are as they were when the page is opened again.
+export function FileTree({ memoryKey, files, selected, onSelect, onFold }: { memoryKey: string; files: StudyFile[]; selected: string | null; onSelect: (path: string) => void; onFold?: () => void }) {
+  const openKey = `study.open.${memoryKey}`;
+  const searchKey = `study.search.${memoryKey}`;
+  const [query, setQuery] = useState(() => readRemembered<string>(searchKey) ?? "");
+  const [open, setOpen] = useState<Set<string>>(() => {
+    const saved = readRemembered<string[]>(openKey);
+    return Array.isArray(saved) ? new Set(saved) : startOpen(buildFolders(files));
+  });
   const q = query.trim().toLowerCase();
+  useEffect(() => writeRemembered(openKey, [...open]), [open, openKey]);
+  useEffect(() => writeRemembered(searchKey, query), [query, searchKey]);
 
   // Opening a file (a fresh upload, or a link with ?file=) opens the folders it sits in.
   useEffect(() => {

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDateTime } from "@/core/format";
 import { Button, Dialog, EmptyState, PageHeader } from "@/core/ui";
 import { GearSpinner } from "@/core/ui/GearSpinner";
+import { readRemembered, writeRemembered } from "@/core/remember";
 import { ServerGate } from "@/features/experiments/ServerGate";
 import { AskPanel } from "./AskPanel";
 import { Contents } from "./Contents";
@@ -57,6 +58,27 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
   // A selected passage belongs to the file it was taken from.
   useEffect(() => setPassage(null), [selected]);
   useEffect(() => setJump(null), [selected]);
+
+  // Coming back to Study: the file that was open comes back (the link in the left strip carries no ?file=). A file that is gone is not reopened.
+  const fileKey = `study.file.${section.id}`;
+  useEffect(() => {
+    if (selected || !tree) return;
+    const last = readRemembered<string>(fileKey);
+    if (last && tree.files.some((f) => f.path === last)) router.replace(`${section.href}?file=${encodeURIComponent(last)}`, { scroll: false });
+  }, [selected, tree, fileKey, section.href, router]);
+  useEffect(() => {
+    if (selected && tree?.files.some((f) => f.path === selected)) writeRemembered(fileKey, selected);
+  }, [selected, tree, fileKey]);
+
+  // The Ask panel stays open or shut as it was, on screens wide enough to show it beside the reader (below that it covers the reader).
+  const askReady = useRef(false);
+  useEffect(() => {
+    if (readRemembered<boolean>("study.askOpen") && window.matchMedia("(min-width: 1400px)").matches) setAskOpen(true);
+    askReady.current = true;
+  }, []);
+  useEffect(() => {
+    if (askReady.current && window.matchMedia("(min-width: 1400px)").matches) writeRemembered("study.askOpen", askOpen);
+  }, [askOpen]);
 
   // Leaving the browser's own full screen (Esc, the phone's back gesture) also leaves ours.
   useEffect(() => {
@@ -263,7 +285,7 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
               ) : null}
               {/* The list stays in place behind the Contents tab, so its open folders and search are still there on coming back. */}
               <div className={st.sideBody} hidden={tab === "contents" && outline !== null}>
-                <FileTree files={tree?.files ?? []} selected={selected} onSelect={select} onFold={() => setTreeFolded(true)} />
+                <FileTree memoryKey={section.id} files={tree?.files ?? []} selected={selected} onSelect={select} onFold={() => setTreeFolded(true)} />
               </div>
             </aside>
             <Viewer

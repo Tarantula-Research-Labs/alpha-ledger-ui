@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { clearDraft, writeRemembered } from "@/core/remember";
 import { Button, Dialog, inputClass } from "@/core/ui";
 import { GearSpinner } from "@/core/ui/GearSpinner";
 import { errorText } from "@/features/study/study";
@@ -22,9 +23,14 @@ interface Props extends ModelPick {
   onBack: () => void;
 }
 
+const draftKey = (chatId: string | null) => `chat.draft.free|${chatId ?? "new"}`;
+
 // One free chat: the conversation, the model to ask and the box for the question. Opened again with another chatId, it starts over (the page keys it).
 export function ChatView({ chatId, title, models, checking, checkFailed, model, onModel, onRecheck, onCreated, onChanged, onDeleted, onBack }: Props) {
   const [id, setId] = useState(chatId);
+  // The chat the question box belongs to (it keeps its text under this chat's name). A new chat only gets its own name once its first
+  // question has been dealt with, so the text doesn't move while the question is on its way.
+  const [boxId, setBoxId] = useState(chatId);
   const [name, setName] = useState(title);
   const [messages, setMessages] = useState<FreeMessage[] | null>(chatId ? null : []);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -56,8 +62,8 @@ export function ChatView({ chatId, title, models, checking, checkFailed, model, 
     if (waiting !== null || messages === null) return false;
     setWaiting(question);
     setError(null);
+    let target = id;
     try {
-      let target = id;
       if (!target) {
         const chat = await createChat();
         target = chat.id;
@@ -71,9 +77,15 @@ export function ChatView({ chatId, title, models, checking, checkFailed, model, 
       return true;
     } catch (e) {
       setError(errorText(e, "The question couldn't be asked."));
+      if (target && !id) {
+        // The chat was just made and the question failed: the text stays in the box, now under the new chat's name.
+        writeRemembered(draftKey(target), question);
+        clearDraft(draftKey(null));
+      }
       return false;
     } finally {
       setWaiting(null);
+      setBoxId(target);
     }
   }
 
@@ -153,7 +165,7 @@ export function ChatView({ chatId, title, models, checking, checkFailed, model, 
             )}
           </Messages>
 
-          <Composer placeholder="Ask anything…" onAsk={ask} waiting={waiting !== null} error={error} models={models} checking={checking} checkFailed={checkFailed} model={model} onModel={onModel} onRecheck={onRecheck} />
+          <Composer draftKey={draftKey(boxId)} placeholder="Ask anything…" onAsk={ask} waiting={waiting !== null} error={error} models={models} checking={checking} checkFailed={checkFailed} model={model} onModel={onModel} onRecheck={onRecheck} />
         </>
       )}
 

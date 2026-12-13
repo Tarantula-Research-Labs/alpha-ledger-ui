@@ -288,8 +288,13 @@ export interface ModelStatus {
 /** Which models answer right now. The server keeps the result for five minutes; fresh = test again. */
 export async function checkModels(fresh = false): Promise<ModelStatus[]> {
   const r = await apiRequest<{ models: ModelStatus[] }>(`/study/models${fresh ? "?fresh=true" : ""}`);
+  lastModels = r.models;
   return r.models;
 }
+
+// The last answer of the check, kept while the app stays open: a page opened again shows it at once and checks again quietly.
+let lastModels: ModelStatus[] | null = null;
+export const knownModels = () => lastModels;
 
 /** "gemini-3.5-flash-lite" -> "3.5 Flash-Lite". */
 export function modelLabel(name: string): string {
@@ -442,13 +447,27 @@ export async function restoreChat(section: StudySection, t: AskTarget | null, id
   return { messages: r.messages.map(toMessage), sig: r.current_sig ?? "" };
 }
 
+// The last list of each section, kept while the app stays open: coming back to Study shows it at once and reads the server's list quietly.
+const treeCache = new Map<StudySection, StudyTree>();
+
 /** Everything one section shows: its repo's files (sections with a repo) and the uploads. */
 export function useStudyFiles(section: StudySection) {
   const { server } = useLedger();
   const hasRepo = STUDY_SECTIONS.find((x) => x.id === section)?.hasRepo ?? false;
-  const [tree, setTree] = useState<StudyTree | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [tree, setTreeState] = useState<StudyTree | null>(() => treeCache.get(section) ?? null);
+  const [loading, setLoading] = useState(() => !treeCache.has(section));
   const [error, setError] = useState<string | null>(null);
+
+  const setTree = useCallback(
+    (next: StudyTree | null | ((t: StudyTree | null) => StudyTree | null)) => {
+      setTreeState((t) => {
+        const value = typeof next === "function" ? next(t) : next;
+        if (value) treeCache.set(section, value);
+        return value;
+      });
+    },
+    [section],
+  );
 
   const refresh = useCallback(async () => {
     try {
@@ -460,30 +479,41 @@ export function useStudyFiles(section: StudySection) {
       setTree({ ...base, files: [...base.files, ...up.files.map((u) => toUploaded(section, u))] });
       setError(null);
     } catch (e) {
-      setError(errorText(e, "The server can't be reached."));
+      // A list that is already showing stays; only a first load that failed shows the error.
+      if (!treeCache.has(section)) setError(errorText(e, "The server can't be reached."));
     } finally {
       setLoading(false);
     }
-  }, [section, hasRepo]);
+  }, [section, hasRepo, setTree]);
 
   useEffect(() => {
-    setTree(null);
-    setLoading(true);
+    const cached = treeCache.get(section) ?? null;
+    setTreeState(cached);
+    setLoading(cached === null);
     if (server === "ready") void refresh();
-  }, [server, refresh]);
+  }, [server, refresh, section]);
 
   /** A file was just opened: the server has marked it seen and cached, so drop its badge here too. */
-  const markOpened = useCallback((path: string) => {
-    setTree((t) => (t ? { ...t, files: t.files.map((f) => (f.path === path ? { ...f, badge: null, cached: true } : f)) } : t));
-  }, []);
+  const markOpened = useCallback(
+    (path: string) => {
+      setTree((t) => (t ? { ...t, files: t.files.map((f) => (f.path === path ? { ...f, badge: null, cached: true } : f)) } : t));
+    },
+    [setTree],
+  );
 
   // The server's list of uploads can lag a moment behind, so an upload or a removal is applied here at once.
-  const addUploaded = useCallback((file: StudyFile) => {
-    setTree((t) => (t ? { ...t, files: [...t.files.filter((f) => f.path !== file.path), file] } : t));
-  }, []);
-  const dropUploaded = useCallback((path: string) => {
-    setTree((t) => (t ? { ...t, files: t.files.filter((f) => f.path !== path) } : t));
-  }, []);
+  const addUploaded = useCallback(
+    (file: StudyFile) => {
+      setTree((t) => (t ? { ...t, files: [...t.files.filter((f) => f.path !== file.path), file] } : t));
+    },
+    [setTree],
+  );
+  const dropUploaded = useCallback(
+    (path: string) => {
+      setTree((t) => (t ? { ...t, files: t.files.filter((f) => f.path !== path) } : t));
+    },
+    [setTree],
+  );
 
   return { tree, loading, error, refresh, markOpened, addUploaded, dropUploaded };
 }

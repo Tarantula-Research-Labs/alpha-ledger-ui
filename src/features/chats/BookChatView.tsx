@@ -124,6 +124,7 @@ export function BookChatView({ chat, models, checking, checkFailed, model, onMod
             )}
           </Messages>
           <Composer
+            draftKey={`chat.draft.${chat.kind}|${chat.section}|${chat.source ?? ""}|${chat.path ?? ""}`}
             placeholder={chat.kind === "section" ? "Ask across the indexed files…" : "Ask about this file…"}
             onAsk={ask}
             waiting={asking !== null}

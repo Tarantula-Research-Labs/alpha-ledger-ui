@@ -191,7 +191,7 @@ export function Viewer({ section, file, onOpened, onBrowse, onToggleFiles, full,
         )}
         {state.phase === "ready" &&
           (state.kind === "pdf" ? (
-            <PdfReader key={state.url} url={state.url} jump={jump} onPages={onPages} onPage={onPage} onOutline={onOutline} onPassage={onPassage} />
+            <PdfReader key={state.url} url={state.url} memoryKey={file ? `${section}|${file.path}` : undefined} jump={jump} onPages={onPages} onPage={onPage} onOutline={onOutline} onPassage={onPassage} />
           ) : state.kind === "image" ? (
             <div className={st.imageWrap}>
               <img className={st.image} src={state.url} alt={file ? fileName(file.path) : ""} />

@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { readRemembered, writeRemembered } from "@/core/remember";
 import { Button, EmptyState, PageHeader } from "@/core/ui";
 import { GearSpinner } from "@/core/ui/GearSpinner";
 import { ServerGate } from "@/features/experiments/ServerGate";
-import { checkModels, fileName, STUDY_SECTIONS, type ModelStatus } from "@/features/study/study";
+import { checkModels, fileName, knownModels, STUDY_SECTIONS, type ModelStatus } from "@/features/study/study";
 import { BookChatView } from "./BookChatView";
 import { ChatView } from "./ChatView";
 import { useChatLists, when, type BookChat, type FreeChat } from "./chats";
@@ -15,6 +16,7 @@ import c from "./chats.module.css";
 type Selected = { kind: "free"; initial: string | null; active: string | null; view: number } | { kind: "book"; chat: BookChat } | null;
 
 const MODEL_KEY = "chat.model";
+const LAST_KEY = "chat.last";
 const bookKey = (b: BookChat) => `${b.kind}|${b.section}|${b.source}|${b.path}`;
 
 /** The model to pick when none is chosen: the saved choice if it still answers, else the first OpenAI one, else the first Gemini one. */
@@ -35,13 +37,17 @@ export function ChatsPage() {
   const { free, books, error, reload, reloadBooks, setFree } = useChatLists();
   const [sel, setSel] = useState<Selected>(null);
   const [views, setViews] = useState(0);
-  const [models, setModels] = useState<ModelStatus[] | null>(null);
-  const [checking, setChecking] = useState(true);
+  // The last check of the models is shown at once when the page is opened again; a new one runs quietly.
+  const [models, setModels] = useState<ModelStatus[] | null>(() => knownModels());
+  const [checking, setChecking] = useState(() => knownModels() === null);
   const [checkFailed, setCheckFailed] = useState(false);
-  const [model, setModel] = useState("");
+  const [model, setModel] = useState(() => {
+    const known = knownModels();
+    return known ? pickModel(known, "") : "";
+  });
 
   const runCheck = useCallback(async (fresh: boolean) => {
-    setChecking(true);
+    if (fresh || knownModels() === null) setChecking(true);
     try {
       const result = await checkModels(fresh);
       setModels(result);
@@ -66,6 +72,24 @@ export function ChatsPage() {
       // not saved; the choice still holds until the page is closed
     }
   }
+
+  // The chat that was open comes back when the page is opened again (once the lists are in, so it is known to still exist).
+  // Nothing is saved before that, so the saved choice isn't wiped while the lists load.
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current || free === null || books === null) return;
+    restored.current = true;
+    const last = readRemembered<{ kind: "free"; id: string | null } | { kind: "book"; key: string }>(LAST_KEY);
+    if (last?.kind === "free" && (last.id === null || free.some((x) => x.id === last.id))) open(last.id);
+    else if (last?.kind === "book") {
+      const chat = books.find((b) => bookKey(b) === last.key);
+      if (chat) setSel({ kind: "book", chat });
+    }
+  }, [free, books]);
+  useEffect(() => {
+    if (!restored.current) return;
+    writeRemembered(LAST_KEY, sel?.kind === "free" ? { kind: "free", id: sel.active } : sel?.kind === "book" ? { kind: "book", key: bookKey(sel.chat) } : null);
+  }, [sel]);
 
   function open(initial: string | null) {
     setViews((n) => n + 1);

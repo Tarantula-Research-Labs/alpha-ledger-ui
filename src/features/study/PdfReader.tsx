@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/core/ui";
 import { GearSpinner } from "@/core/ui/GearSpinner";
+import { readRemembered, writeRemembered } from "@/core/remember";
 import { assetBase, loadPdfjs, type PDFDocumentProxy } from "./pdf";
 import type { OutlineItem, Passage } from "./study";
 import pr from "./pdfReader.module.css";
@@ -114,13 +115,19 @@ function Page({ pdfjs, doc, n, scale, size, root }: { pdfjs: Pdfjs; doc: PDFDocu
 // The PDF, drawn by pdf.js inside the app: continuous pages, zoom, page jump, selectable text.
 // It works the same in every browser, unlike the browser's own PDF viewer (phones don't show one inside a page).
 // It tells the Ask panel which page is open, and offers "Ask about this" next to a selected passage.
-export function PdfReader({ url, jump, onPages, onPage, onOutline, onPassage }: { url: string; jump?: { page: number; n: number } | null; onPages?: (pages: number) => void; onPage?: (page: number) => void; onOutline?: (outline: OutlineItem[] | null) => void; onPassage?: (passage: Passage) => void }) {
+export function PdfReader({ url, memoryKey, jump, onPages, onPage, onOutline, onPassage }: { url: string; memoryKey?: string; jump?: { page: number; n: number } | null; onPages?: (pages: number) => void; onPage?: (page: number) => void; onOutline?: (outline: OutlineItem[] | null) => void; onPassage?: (passage: Passage) => void }) {
   const [pdfjs, setPdfjs] = useState<Pdfjs | null>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [sizes, setSizes] = useState<Size[] | null>(null);
   const [loaded, setLoaded] = useState<number | null>(null); // percent
   const [error, setError] = useState<string | null>(null);
-  const [zoom, setZoom] = useState(1);
+  // The page and zoom this file was last read at (memoryKey names the file); the reader opens there.
+  const spotKey = memoryKey ? `study.pdf.${memoryKey}` : null;
+  const [saved] = useState(() => (spotKey ? readRemembered<{ page: number; zoom: number }>(spotKey) : null));
+  const [zoom, setZoom] = useState(() => clamp(Number(saved?.zoom) || 1, MIN_ZOOM, MAX_ZOOM));
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const placed = useRef(false); // the saved page has been put back (or there was none): from now on the page being read is saved
   const [boxWidth, setBoxWidth] = useState(0);
   const [current, setCurrent] = useState(1);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
@@ -284,9 +291,13 @@ export function PdfReader({ url, jump, onPages, onPage, onOutline, onPassage }: 
   );
 
   const onScroll = useCallback(() => {
-    if (root) setCurrent(pageAt(root.scrollTop));
+    if (root) {
+      const page = pageAt(root.scrollTop);
+      setCurrent(page);
+      if (spotKey && placed.current) writeRemembered(spotKey, { page, zoom: zoomRef.current });
+    }
     if (pick) readSelection(); // the button follows its text
-  }, [root, pageAt, pick, readSelection]);
+  }, [root, pageAt, pick, readSelection, spotKey]);
 
   function goTo(n: number) {
     if (!root || !sizes) return;
@@ -295,9 +306,18 @@ export function PdfReader({ url, jump, onPages, onPage, onOutline, onPassage }: 
     setCurrent(page);
   }
 
+  const handled = useRef(jump?.n);
+
+  // Open on the saved page once the pages are measured. A page asked for from outside takes over (it is handled below).
+  useEffect(() => {
+    if (placed.current || !sizes || !root || boxWidth === 0) return;
+    placed.current = true;
+    const page = Number(saved?.page);
+    if (page > 1 && !(jump && jump.n !== handled.current)) goTo(page); // a page asked for just now wins
+  }); // after every render until it has run once: it waits for the pages to be measured
+
   // A page asked for from outside (a table-of-contents entry, a page named in an answer). Each request carries its own number n,
   // so asking for the same page twice works, and one that was there before this reader opened is not repeated.
-  const handled = useRef(jump?.n);
   useEffect(() => {
     if (!jump || !sizes || handled.current === jump.n) return;
     handled.current = jump.n;
@@ -317,7 +337,9 @@ export function PdfReader({ url, jump, onPages, onPage, onOutline, onPassage }: 
 
   function changeZoom(next: number) {
     rememberSpot.current(true);
-    setZoom(clamp(next, MIN_ZOOM, MAX_ZOOM));
+    const z = clamp(next, MIN_ZOOM, MAX_ZOOM);
+    setZoom(z);
+    if (spotKey && placed.current) writeRemembered(spotKey, { page: current, zoom: z });
   }
 
   // After a zoom or a change of the reader's width (a side panel opened or closed, rotation), put the reader back on the same spot of the same page.

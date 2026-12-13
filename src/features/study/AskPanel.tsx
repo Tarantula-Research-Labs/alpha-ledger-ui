@@ -4,9 +4,10 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { Button, Dialog, inputClass } from "@/core/ui";
 import { GearSpinner } from "@/core/ui/GearSpinner";
+import { useDraft, useRemembered } from "@/core/remember";
 import type { Cite } from "./AskMarkdown";
 import { useDictation } from "./useDictation";
-import { askIndexed, askSection, askStudy, askTargetOf, checkModels, clearChat, clearSectionChat, errorText, fileName, indexKey, isIndexable, isIndexBusy, loadChat, loadHistory, loadSectionChat, modelLabel, restoreChat, useIndex, type ChatMessage, type HistoryItem, type IndexEntry, type ModelStatus, type Passage, type StudyFile, type StudySection } from "./study";
+import { askIndexed, askSection, askStudy, askTargetOf, checkModels, clearChat, clearSectionChat, errorText, fileName, indexKey, isIndexable, isIndexBusy, knownModels, loadChat, loadHistory, loadSectionChat, modelLabel, restoreChat, useIndex, type ChatMessage, type HistoryItem, type IndexEntry, type ModelStatus, type Passage, type StudyFile, type StudySection } from "./study";
 import a from "./ask.module.css";
 
 // KaTeX and the Markdown renderer are only fetched when the first answer is shown.
@@ -56,7 +57,6 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
 
   const [chat, setChat] = useState<Chat | null>(null);
   const [loading, setLoading] = useState<Loading | null>(null);
-  const [draft, setDraft] = useState("");
   const [pending, setPending] = useState<{ key: string; question: string } | null>(null);
   const [error, setError] = useState<{ key: string; text: string } | null>(null);
   const [scope, setScope] = useState<"page" | "all" | "range" | "index">("page");
@@ -65,12 +65,13 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
   const [confirmNew, setConfirmNew] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [models, setModels] = useState<ModelStatus[] | null>(null);
-  const [checking, setChecking] = useState(true);
+  const [models, setModels] = useState<ModelStatus[] | null>(() => knownModels()); // the last check is shown at once; a new one runs quietly
+  const [checking, setChecking] = useState(() => knownModels() === null);
   const [checkFailed, setCheckFailed] = useState(false);
-  const [model, setModel] = useState("auto"); // "auto" = the server races its models; otherwise one model's name
-  const [mode, setMode] = useState<"file" | "section">("file");
-  const [sectionModel, setSectionModel] = useState(""); // across files a model has to be picked (no Auto); "" = none is answering
+  // The choices below are kept in this browser: the panel opens as it was left.
+  const [model, setModel, adjustModel] = useRemembered("study.ask.model", "auto"); // "auto" = the server races its models; otherwise one model's name
+  const [mode, setMode, adjustMode] = useRemembered<"file" | "section">("study.ask.mode", "file", (v) => v === "file" || v === "section");
+  const [sectionModel, setSectionModel, adjustSectionModel] = useRemembered("study.ask.sectionModel", ""); // across files a model has to be picked (no Auto); "" = none is answering
   const [history, setHistory] = useState<{ key: string; chats: HistoryItem[] | null; error: string | null } | null>(null); // the earlier chats list (open when set)
   const [resuming, setResuming] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -82,6 +83,8 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
   const key = sectionMode ? `section|${section}` : fileKey;
   const keyRef = useRef(key);
   keyRef.current = key;
+  // A question not yet sent stays in the box (kept per file, and per section) when the page or the file changes.
+  const [draft, setDraft] = useDraft(key ? `study.draft.${key}` : null);
   const index = useIndex(section, hasOpenai);
 
   // Load the saved conversation of the open file.
@@ -122,8 +125,8 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
       setModels(result);
       setCheckFailed(false);
       // A model that stopped answering can't stay picked.
-      setModel((m) => (m !== "auto" && !result.some((x) => x.name === m && x.ok) ? "auto" : m));
-      setSectionModel((m) => (result.some((x) => x.name === m && x.ok) ? m : (result.find((x) => x.ok && x.provider === "openai") ?? result.find((x) => x.ok))?.name ?? ""));
+      adjustModel((m) => (m !== "auto" && !result.some((x) => x.name === m && x.ok) ? "auto" : m));
+      adjustSectionModel((m) => (result.some((x) => x.name === m && x.ok) ? m : (result.find((x) => x.ok && x.provider === "openai") ?? result.find((x) => x.ok))?.name ?? ""));
     } catch {
       if (isLive()) setCheckFailed(true);
     } finally {
@@ -149,7 +152,7 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
 
   // A passage selected in the PDF is a question about that file.
   useEffect(() => {
-    if (passage) setMode("file");
+    if (passage) adjustMode("file");
   }, [passage]);
 
   const shown = chat && chat.key === key ? chat : null;

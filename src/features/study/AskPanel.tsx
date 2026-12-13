@@ -6,7 +6,7 @@ import { Button, Dialog, inputClass } from "@/core/ui";
 import { GearSpinner } from "@/core/ui/GearSpinner";
 import type { Cite } from "./AskMarkdown";
 import { useDictation } from "./useDictation";
-import { askIndexed, askSection, askStudy, askTargetOf, checkModels, clearChat, clearSectionChat, errorText, fileName, indexKey, isIndexable, isIndexBusy, loadChat, loadSectionChat, modelLabel, useIndex, type ChatMessage, type IndexEntry, type ModelStatus, type Passage, type StudyFile, type StudySection } from "./study";
+import { askIndexed, askSection, askStudy, askTargetOf, checkModels, clearChat, clearSectionChat, errorText, fileName, indexKey, isIndexable, isIndexBusy, loadChat, loadHistory, loadSectionChat, modelLabel, restoreChat, useIndex, type ChatMessage, type HistoryItem, type IndexEntry, type ModelStatus, type Passage, type StudyFile, type StudySection } from "./study";
 import a from "./ask.module.css";
 
 // KaTeX and the Markdown renderer are only fetched when the first answer is shown.
@@ -48,7 +48,7 @@ function fileIndexLine(e: IndexEntry | undefined): string {
   return e.state === "outdated" ? "In the search index, but the file has changed since." : `In the search index.${scanned}`;
 }
 
-// Ask about the open file (Gemini, or an OpenAI model when picked), or, with an OpenAI model, across all the indexed files of the section.
+// Ask about the open file, or across all the indexed files of the section. Any picked model can answer from the index.
 // The conversation is saved on the server, one per file and one for the section, and comes back when you reopen it.
 export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPassageDone, onOpenCited, onClose }: Props) {
   const target = file ? askTargetOf(section, file) : null;
@@ -70,7 +70,9 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
   const [checkFailed, setCheckFailed] = useState(false);
   const [model, setModel] = useState("auto"); // "auto" = the server races its models; otherwise one model's name
   const [mode, setMode] = useState<"file" | "section">("file");
-  const [sectionModel, setSectionModel] = useState(""); // across files only OpenAI models answer; "" = none is answering
+  const [sectionModel, setSectionModel] = useState(""); // across files a model has to be picked (no Auto); "" = none is answering
+  const [history, setHistory] = useState<{ key: string; chats: HistoryItem[] | null; error: string | null } | null>(null); // the earlier chats list (open when set)
+  const [resuming, setResuming] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
 
   // Across files needs OpenAI models; without them the panel is only about the open file.
@@ -121,7 +123,7 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
       setCheckFailed(false);
       // A model that stopped answering can't stay picked.
       setModel((m) => (m !== "auto" && !result.some((x) => x.name === m && x.ok) ? "auto" : m));
-      setSectionModel((m) => (result.some((x) => x.name === m && x.ok && x.provider === "openai") ? m : (result.find((x) => x.ok && x.provider === "openai")?.name ?? "")));
+      setSectionModel((m) => (result.some((x) => x.name === m && x.ok) ? m : (result.find((x) => x.ok && x.provider === "openai") ?? result.find((x) => x.ok))?.name ?? ""));
     } catch {
       if (isLive()) setCheckFailed(true);
     } finally {
@@ -154,7 +156,7 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
   const waiting = pending && pending.key === key ? pending : null;
   const failure = error && error.key === key ? error.text : null;
   const isPdf = !sectionMode && file?.kind === "pdf" && pages !== null;
-  const shownModels = sectionMode ? models?.filter((m) => m.provider === "openai") : models; // the models the list offers
+  const shownModels = models; // the models the list offers
   const entries = index.files ?? [];
   const entry = target ? entries.find((e) => indexKey(e.source, e.path) === indexKey(target.source, target.path)) : undefined;
   const nIndexed = entries.filter((e) => e.state === "ready" || e.state === "outdated").length;
@@ -163,9 +165,9 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
   const nFailed = entries.filter((e) => e.state === "failed").length;
   // A passage knows its own page; otherwise a PDF question carries the page being read.
   const aboutPage = passage?.page ?? (isPdf ? page : null);
-  // "Search the index": the open file's own passages in the search index, for an OpenAI model. Not with a selected passage.
+  // "Search the index": the open file's own passages in the search index, for a picked model (not Auto). Not with a selected passage.
   const picked = models?.find((m) => m.name === model);
-  const canSearch = !sectionMode && !passage && !!file && picked?.provider === "openai" && (entry?.state === "ready" || entry?.state === "outdated");
+  const canSearch = !sectionMode && !passage && !!file && !!picked && (entry?.state === "ready" || entry?.state === "outdated");
   const searching = canSearch && scope === "index";
   const how = searching ? "index" : isPdf ? (scope === "index" ? "page" : scope) : "all"; // what the Read list shows
   const showRead = isPdf || canSearch;
@@ -254,6 +256,35 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
 
   sendRef.current = send;
 
+  // Earlier chats: the list opens at once and fills in; a tap on one makes it the current chat (the one it replaces is kept in the list).
+  async function openHistory() {
+    if (!key || (!sectionMode && !target)) return;
+    setHistory({ key, chats: null, error: null });
+    try {
+      const chats = await loadHistory(section, sectionMode ? null : target);
+      setHistory((h) => (h && h.key === key ? { ...h, chats } : h));
+    } catch (e) {
+      setHistory((h) => (h && h.key === key ? { ...h, error: errorText(e, "The earlier chats couldn't be loaded.") } : h));
+    }
+  }
+
+  async function resume(id: string) {
+    if (!key || (!sectionMode && !target)) return;
+    setResuming(id);
+    try {
+      const r = await restoreChat(section, sectionMode ? null : target, id);
+      if (keyRef.current === key) {
+        setChat((c) => (c && c.key === key ? { ...c, messages: r.messages, sig: sectionMode ? c.sig : r.sig } : c));
+        setError(null);
+        setHistory(null);
+      }
+    } catch (e) {
+      setHistory((h) => (h && h.key === key ? { ...h, error: errorText(e, "Couldn't resume that chat.") } : h));
+    } finally {
+      setResuming(null);
+    }
+  }
+
   async function startNew() {
     if (!key || (!sectionMode && !target)) return;
     setClearing(true);
@@ -278,6 +309,9 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
           <strong>Ask</strong>
           {sectionMode ? <span className={a.headFile}>All indexed files in this section</span> : file && <span className={a.headFile}>{fileName(file.path)}</span>}
         </div>
+        <Button variant="quiet" onClick={() => void openHistory()} disabled={waiting !== null || (!sectionMode && !target)} title="Earlier chats: continue one of them">
+          History
+        </Button>
         {shown && shown.messages.length > 0 && (
           <Button variant="quiet" onClick={() => setConfirmNew(true)} disabled={waiting !== null}>
             New chat
@@ -293,7 +327,7 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
           <button type="button" className={a.mode} aria-pressed={!sectionMode} onClick={() => setMode("file")} disabled={waiting !== null}>
             This file
           </button>
-          <button type="button" className={a.mode} aria-pressed={sectionMode} onClick={() => setMode("section")} disabled={waiting !== null} title="Search the books, notebooks and notes of this section that are in the index (OpenAI models only)">
+          <button type="button" className={a.mode} aria-pressed={sectionMode} onClick={() => setMode("section")} disabled={waiting !== null} title="Search the books, notebooks and notes of this section that are in the index">
             All indexed files
           </button>
         </div>
@@ -465,8 +499,9 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
                 <select className={`${inputClass} ${a.select}`} value={sectionMode ? sectionModel : model} onChange={(e) => (sectionMode ? setSectionModel(e.target.value) : setModel(e.target.value))} disabled={waiting !== null} aria-label="Model">
                   {sectionMode ? (
                     <>
-                      {sectionModel === "" && <option value="">No OpenAI model is answering</option>}
-                      {models?.filter((m) => m.provider === "openai").map(modelOption)}
+                      {sectionModel === "" && <option value="">No model is answering</option>}
+                      <optgroup label="Gemini">{models?.filter((m) => m.provider !== "openai").map(modelOption)}</optgroup>
+                      <optgroup label="OpenAI">{models?.filter((m) => m.provider === "openai").map(modelOption)}</optgroup>
                     </>
                   ) : (
                     <>
@@ -494,7 +529,7 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
                   ? "Checking which models answer…"
                   : checkFailed && models === null
                     ? "Couldn't check the models. Auto still works."
-                    : `${shownModels?.filter((m) => m.ok).length} of ${shownModels?.length} ${sectionMode ? "OpenAI " : ""}models answering. Greyed ones are down for now.`}
+                    : `${shownModels?.filter((m) => m.ok).length} of ${shownModels?.length} models answering. Greyed ones are down for now.`}
               </p>
             ) : null}
             {dictation.error && (
@@ -532,9 +567,44 @@ export function AskPanel({ section, file, pages, page, onGoToPage, passage, onPa
         </>
       )}
 
+      <Dialog open={history !== null} onClose={() => setHistory(null)} title="Earlier chats">
+        <div className={a.dialog}>
+          {history?.error ? (
+            <p className={a.error} role="alert">
+              {history.error}
+            </p>
+          ) : history?.chats === null ? (
+            <GearSpinner label="Loading the earlier chats…" />
+          ) : history && history.chats.length === 0 ? (
+            <p className={a.hint}>No earlier chats yet. A chat shows up here after you start a new one with New chat.</p>
+          ) : (
+            <>
+              <p className={a.hint}>Tap one to continue it. The chat you have now is kept here too.</p>
+              <ul className={a.history}>
+                {history?.chats?.map((c) => (
+                  <li key={c.id}>
+                    <button type="button" className={a.historyItem} onClick={() => void resume(c.id)} disabled={resuming !== null}>
+                      <span className={a.historyTitle}>{c.title || "(no question)"}</span>
+                      <span className={a.historyMeta}>
+                        {new Date(c.at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · {c.messages} messages{resuming === c.id ? " · opening…" : ""}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <div className={a.dialogActions}>
+            <Button variant="quiet" onClick={() => setHistory(null)}>
+              Close
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
       <Dialog open={confirmNew} onClose={() => setConfirmNew(false)} title="Start a new chat?">
         <div className={a.dialog}>
-          <p>{sectionMode ? "The conversation across this section's files is cleared here." : "The conversation about this file is cleared here."} A copy stays in storage, so nothing is lost for good.</p>
+          <p>{sectionMode ? "The conversation across this section's files is cleared here." : "The conversation about this file is cleared here."} The old chat is kept, and you can continue it later from History.</p>
           <div className={a.dialogActions}>
             <Button variant="quiet" onClick={() => setConfirmNew(false)} disabled={clearing}>
               Cancel

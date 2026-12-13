@@ -409,7 +409,7 @@ export async function loadSectionChat(section: StudySection): Promise<{ messages
   return { messages: r.messages.map(toMessage), sig: "" };
 }
 
-/** Ask an OpenAI model a question across the section's indexed files. It answers with `[file path, p. N]` marks. */
+/** Ask a model (an OpenAI one searches the index itself; a Gemini one gets the passages) across the section's indexed files. It answers with `[file path, p. N]` marks. */
 export async function askSection(section: StudySection, question: string, model: string): Promise<ChatMessage> {
   const r = await apiRequest<{ message: ServerMessage }>("/study/ask-section", { method: "POST", body: JSON.stringify({ section, question, model }) });
   return toMessage(r.message);
@@ -417,6 +417,29 @@ export async function askSection(section: StudySection, question: string, model:
 
 export async function clearSectionChat(section: StudySection): Promise<void> {
   await apiRequest(`/study/chat-section?section=${section}`, { method: "DELETE" });
+}
+
+/** An earlier conversation, kept when a new chat was started. The title is its first question. */
+export interface HistoryItem {
+  id: string;
+  at: string;
+  messages: number;
+  title: string;
+}
+
+/** The earlier conversations about a file, or (without a file) across the section's indexed files, newest first. */
+export async function loadHistory(section: StudySection, t: AskTarget | null): Promise<HistoryItem[]> {
+  const r = await apiRequest<{ chats: HistoryItem[] }>(t ? `/study/chat/history?${targetQuery(t)}` : `/study/chat-section/history?section=${section}`);
+  return r.chats;
+}
+
+/** Resume an earlier conversation: it becomes the current one (the one it replaces is kept in the history). */
+export async function restoreChat(section: StudySection, t: AskTarget | null, id: string): Promise<{ messages: ChatMessage[]; sig: string }> {
+  const r = await apiRequest<{ messages: ServerMessage[]; current_sig?: string }>(t ? "/study/chat/restore" : "/study/chat-section/restore", {
+    method: "POST",
+    body: JSON.stringify(t ? { ...t, id } : { section, id }),
+  });
+  return { messages: r.messages.map(toMessage), sig: r.current_sig ?? "" };
 }
 
 /** Everything one section shows: its repo's files (sections with a repo) and the uploads. */

@@ -16,7 +16,7 @@ function steps(experiment: string): CodeStep[] {
   return [
     {
       title: "Retrieve from Data Pipeline",
-      text: "Loads a file saved in this experiment's Data Pipeline (for example the daily OHLCV) into a DataFrame, to build from.",
+      text: "Loads a file saved in this experiment's Data Pipeline (for example the daily OHLCV) into a DataFrame, to build from. Keeps a copy next to your notebook.",
       code: retrieveFileSnippet(experiment, "01_data_pipeline", "Nifty_Midcap150_OHLCV_daily.parquet"),
       imports: retrieveFileImportsSnippet(),
     },
@@ -28,7 +28,7 @@ function steps(experiment: string): CodeStep[] {
     },
     {
       title: "Retrieve it",
-      text: "Loads a file you pushed here back into a DataFrame, in any notebook. Loads the newest copy unless you name a version.",
+      text: "Loads a file you pushed here back into a DataFrame, in any notebook. Keeps a copy next to the notebook. Loads the newest version unless you name one.",
       code: retrieveFileSnippet(experiment, FOLDER, "dev_dataset.parquet"),
       imports: retrieveFileImportsSnippet(),
     },

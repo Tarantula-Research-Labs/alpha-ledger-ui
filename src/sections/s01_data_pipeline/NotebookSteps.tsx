@@ -4,7 +4,10 @@ import { CodeSteps, type CodeStep } from "@/features/files/CodeSteps";
 import {
   dbConnectImportsSnippet,
   dbConnectSnippet,
-  loadMarketDataSnippet,
+  loadMarketDataLocalImportsSnippet,
+  loadMarketDataLocalSnippet,
+  loadS3MarketDataImportsSnippet,
+  loadS3MarketDataSnippet,
   pushFileImportsSnippet,
   pushFileSnippet,
   retrieveFileImportsSnippet,
@@ -23,10 +26,15 @@ function steps(experiment: string): CodeStep[] {
     },
     {
       title: "Load the data",
-      text: "Reads daily prices for the tickers you list into a DataFrame. Nothing is saved yet.",
-      code: loadMarketDataSnippet(),
-      imports: null,
-      noImports: "No imports needed: uses db from step 1.",
+      text: "Reads daily prices for the tickers you list. The first run saves them next to your notebook; later runs load that file. Uses db from step 1.",
+      code: loadMarketDataLocalSnippet(),
+      imports: loadMarketDataLocalImportsSnippet(),
+    },
+    {
+      title: "Load from S3",
+      text: "Loads 1, 3, 5, 15-minute or daily bars from the S3 market data into s3_df. Each stock is downloaded once into a subfolder next to your notebook. Needs LEDGER_API_KEY in the .env.",
+      code: loadS3MarketDataSnippet(),
+      imports: loadS3MarketDataImportsSnippet(),
     },
     {
       title: "Push your data to S3",
@@ -36,7 +44,7 @@ function steps(experiment: string): CodeStep[] {
     },
     {
       title: "Retrieve it",
-      text: "Loads a file you pushed back into a DataFrame, in any notebook. Loads the newest copy unless you name a version.",
+      text: "Loads a file you pushed back into a DataFrame, in any notebook. Keeps a copy next to the notebook. Loads the newest version unless you name one.",
       code: retrieveFileSnippet(experiment, FOLDER, "Nifty_Midcap150_PointInTime.parquet"),
       imports: retrieveFileImportsSnippet(),
     },

@@ -288,6 +288,66 @@ df = df.reset_index()
 `;
 }
 
+/** Data Pipeline, step 2: read the local copy if there is one, else query Postgres and save it. */
+export function loadMarketDataLocalImportsSnippet(): string {
+  return `from pathlib import Path
+import pandas as pd
+`;
+}
+
+export function loadMarketDataLocalSnippet(): string {
+  return `FILE_NAME = "daily_ohlcv.parquet"  # change: the local file name (a new name fetches again)
+TICKERS = ["TCS", "INFY"]  # change: your universe
+LOCAL = Path(FILE_NAME)  # saved next to this notebook
+
+if LOCAL.exists():
+    df = pd.read_parquet(LOCAL)
+    print(f"Loaded {LOCAL} from your computer: {len(df)} rows")
+else:
+    df = db.wrangle(TICKERS, "daily").reset_index()  # keeps datetime as a column
+    if not df.empty:
+        df.to_parquet(LOCAL)
+    print(f"Fetched from the database: {len(df)} rows")
+df.head()
+`;
+}
+
+/** Data Pipeline: bars that live only in the S3 market data bucket, one parquet file per stock. */
+export function loadS3MarketDataImportsSnippet(): string {
+  return `import os, requests
+from pathlib import Path
+import pandas as pd
+from dotenv import load_dotenv
+`;
+}
+
+export function loadS3MarketDataSnippet(): string {
+  return `load_dotenv()
+LEDGER_API = "${NOTEBOOK_API_URL}"
+HEADERS = {"X-Ledger-Key": os.environ["LEDGER_API_KEY"]}
+
+TIMEFRAME = "15min"  # change: "1min", "3min", "5min", "15min" or "daily"
+SYMBOLS = ["AARON"]  # change: your stocks (the file names in S3)
+FOLDER = Path(f"s3_{TIMEFRAME}")  # subfolder next to this notebook
+FOLDER.mkdir(exist_ok=True)
+
+frames = []
+for symbol in SYMBOLS:
+    local = FOLDER / f"{symbol}.parquet"
+    if not local.exists():
+        r = requests.get(f"{LEDGER_API}/market-data/{TIMEFRAME}/{symbol}", headers=HEADERS)
+        r.raise_for_status()
+        data = requests.get(r.json()["download_url"])
+        data.raise_for_status()
+        local.write_bytes(data.content)
+    frames.append(pd.read_parquet(local).assign(ticker=symbol))
+
+s3_df = pd.concat(frames)
+print(f"{len(SYMBOLS)} stocks, {len(s3_df)} rows")
+s3_df.head()
+`;
+}
+
 // Section files (saved straight into <experiment>/<section>/ in S3, under their own name). Same for every section.
 // Server endpoints, under /experiments/{experiment}/sections/{section}:
 //   POST files/{filename}                      -> next free name + 15-minute upload link
@@ -313,25 +373,26 @@ HEADERS = {"X-Ledger-Key": os.environ["LEDGER_API_KEY"]}
 ${filesUrl(experiment, section)}
 
 DATA = df  # change: the DataFrame to push
-NAME = "${name}"  # change: the file name (same name = new version)
+FILE_NAME = "${name}"  # change: the file name (same name = new version)
 
 buf = io.BytesIO()
 DATA.to_parquet(buf)
 
-r = requests.post(f"{FILES_URL}/{NAME}", headers=HEADERS,
+r = requests.post(f"{FILES_URL}/{FILE_NAME}", headers=HEADERS,
                   json={"rows": len(DATA), "columns": [str(c) for c in DATA.columns]})
 r.raise_for_status()
 slot = r.json()
 
 requests.put(slot["upload_url"], data=buf.getvalue(), headers=slot["upload_headers"]).raise_for_status()
-requests.post(f"{FILES_URL}/{NAME}/{slot['version']}/complete", headers=HEADERS).raise_for_status()
+requests.post(f"{FILES_URL}/{FILE_NAME}/{slot['version']}/complete", headers=HEADERS).raise_for_status()
 print(f"Saved {slot['saved_as']} (v{slot['version']})")
 `;
 }
 
 /** Imports for the retrieve snippet, shown on the right of its step. */
 export function retrieveFileImportsSnippet(): string {
-  return `import io, os, requests
+  return `import os, requests
+from pathlib import Path
 import pandas as pd
 from dotenv import load_dotenv
 `;
@@ -351,16 +412,19 @@ LEDGER_API = "${NOTEBOOK_API_URL}"
 HEADERS = {"X-Ledger-Key": os.environ["LEDGER_API_KEY"]}
 ${filesUrl(experiment, section)}
 
-FILE = "${file}"  # change: the name it was pushed with
+FILE_NAME = "${file}"  # change: the name it was pushed with
 ${versionLine}  # change: a version number, or "latest"
 
-r = requests.get(f"{FILES_URL}/{FILE}/{VERSION}", headers=HEADERS)
+r = requests.get(f"{FILES_URL}/{FILE_NAME}/{VERSION}", headers=HEADERS)
 r.raise_for_status()
 info = r.json()
 
-data = requests.get(info["download_url"])
-data.raise_for_status()
-df = pd.read_parquet(io.BytesIO(data.content))
+LOCAL = Path(info["saved_as"])  # saved next to this notebook
+if not LOCAL.exists() or LOCAL.stat().st_size != info["size_bytes"]:
+    data = requests.get(info["download_url"])
+    data.raise_for_status()
+    LOCAL.write_bytes(data.content)
+df = pd.read_parquet(LOCAL)
 print(f"Loaded {info['saved_as']} (v{info['version']}): {len(df)} rows")
 df.head()
 `;

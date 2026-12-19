@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Dialog, inputClass } from "@/core/ui";
 import { formatBytes } from "@/features/files/files";
 import { errorText, studyName, UPLOAD_ACCEPT, uploadStudyFile, type StudyFile, type StudySection } from "./study";
+import { Destination } from "./Destination";
 import st from "./study.module.css";
 
 interface Row {
@@ -13,18 +14,20 @@ interface Row {
 }
 
 interface Props {
+  /** The section that is open: the dialog starts on it. */
   section: StudySection;
   open: boolean;
-  /** Folders already used in this section (offered as you type). */
+  /** Folders already used by uploads in the open section. */
   folders: string[];
   onClose: () => void;
-  /** Called for each file that is saved. */
-  onUploaded: (file: StudyFile) => void;
+  /** Called for each file that is saved, with the section it was saved into. */
+  onUploaded: (file: StudyFile, section: StudySection) => void;
 }
 
 // Pick files and a folder name, then each file goes straight from the browser to S3.
 export function UploadDialog({ section, open, folders, onClose, onUploaded }: Props) {
   const input = useRef<HTMLInputElement>(null);
+  const [target, setTarget] = useState(section);
   const [folder, setFolder] = useState("");
   const [picked, setPicked] = useState<File[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
@@ -37,6 +40,12 @@ export function UploadDialog({ section, open, folders, onClose, onUploaded }: Pr
       setRows([]);
     }
   }, [open]);
+
+  // The dialog starts on the open section (and follows it if another section is opened).
+  useEffect(() => {
+    setTarget(section);
+    setFolder("");
+  }, [section]);
 
   function pick(list: FileList | null) {
     setPicked(Array.from(list ?? []));
@@ -52,8 +61,8 @@ export function UploadDialog({ section, open, folders, onClose, onUploaded }: Pr
     for (const [i, f] of files.entries()) {
       mark(i, { state: "uploading" });
       try {
-        const saved = await uploadStudyFile(section, folder, f);
-        onUploaded(saved);
+        const saved = await uploadStudyFile(target, folder, f);
+        onUploaded(saved, target);
         mark(i, { state: "done", message: `saved as ${saved.uploadPath}` });
       } catch (e) {
         mark(i, { state: "failed", message: errorText(e, "Upload failed.") });
@@ -63,26 +72,10 @@ export function UploadDialog({ section, open, folders, onClose, onUploaded }: Pr
     setBusy(false);
   }
 
-  const listId = `study-folders-${section}`;
   return (
     <Dialog open={open} onClose={onClose} title="Upload files">
       <div className={st.uploadForm}>
-        <label className={st.field}>
-          Folder (optional)
-          <input
-            className={inputClass}
-            list={listId}
-            value={folder}
-            onChange={(e) => setFolder(e.target.value)}
-            placeholder="e.g. Week 3 or Week 3/Homework"
-            disabled={busy}
-          />
-          <datalist id={listId}>
-            {folders.map((f) => (
-              <option key={f} value={f} />
-            ))}
-          </datalist>
-        </label>
+        <Destination section={target} folder={folder} onSection={setTarget} onFolder={setFolder} openSection={section} openFolders={folders} disabled={busy} />
         <div className={st.field}>
           <span>Files</span>
           <div>

@@ -176,6 +176,28 @@ export async function saveWebPage(section: StudySection, url: string, folder: st
   return toUploaded(section, done);
 }
 
+/** Every folder used by a list of upload paths, with the folders above them too ("Week 3/Homework" gives "Week 3" as well), sorted. */
+export function foldersOf(uploadPaths: string[]): string[] {
+  const all = new Set<string>();
+  for (const p of uploadPaths) {
+    const parts = folderOf(p).split("/").filter(Boolean);
+    for (let i = 1; i <= parts.length; i++) all.add(parts.slice(0, i).join("/"));
+  }
+  return [...all].sort();
+}
+
+/** The folders used by the uploads of any section (asked of the server; used when the dialog's section isn't the open one). */
+export async function loadUploadFolders(section: StudySection): Promise<string[]> {
+  const up = await apiRequest<{ files: ServerUpload[] }>(`/study/uploads?section=${section}`);
+  return foldersOf(up.files.map((u) => u.path));
+}
+
+/** A file was saved into a section that isn't open: put it in that section's list, so it is there when the section opens. */
+export function addToCachedTree(section: StudySection, file: StudyFile): void {
+  const t = treeCache.get(section);
+  if (t) treeCache.set(section, { ...t, files: [...t.files.filter((f) => f.path !== file.path), file] });
+}
+
 /** A 15-minute link to an uploaded file. A notebook is converted to a page the first time. */
 export async function openUpload(section: StudySection, uploadPath: string): Promise<OpenedFile> {
   const r = await apiRequest<{ url: string; kind: StudyKind }>(`/study/uploads/open?section=${section}&path=${encodeURIComponent(uploadPath)}`);

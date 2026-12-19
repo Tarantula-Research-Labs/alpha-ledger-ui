@@ -14,7 +14,7 @@ import { useSavedChoice, useSavedFlag } from "./savedFlag";
 import { UploadDialog } from "./UploadDialog";
 import { WebPageDialog } from "./WebPageDialog";
 import { Viewer } from "./Viewer";
-import { errorText, folderOf, removeUpload, STUDY_SECTIONS, syncStudy, UPLOADS_FOLDER, useStudyFiles, type OutlineItem, type Passage, type StudyFile, type StudySection, type SyncResult } from "./study";
+import { addToCachedTree, errorText, foldersOf, removeUpload, STUDY_SECTIONS, syncStudy, UPLOADS_FOLDER, useStudyFiles, type OutlineItem, type Passage, type StudyFile, type StudySection, type SyncResult } from "./study";
 import st from "./study.module.css";
 
 const SIDE_TABS = ["files", "contents"] as const;
@@ -51,7 +51,7 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
   const [removing, setRemoving] = useState<StudyFile | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
-  const lastUploaded = useRef<string | null>(null);
+  const lastUploaded = useRef<{ section: StudySection; path: string } | null>(null);
   const layoutRef = useRef<HTMLDivElement>(null);
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -186,7 +186,16 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
     setWebOpen(false);
     const last = lastUploaded.current;
     lastUploaded.current = null;
-    if (last) select(last);
+    if (!last) return;
+    if (last.section === section.id) select(last.path);
+    else router.push(`${STUDY_SECTIONS.find((x) => x.id === last.section)?.href ?? section.href}?file=${encodeURIComponent(last.path)}`); // saved into another section: go there
+  }
+
+  // A file was saved: into the open section it is added to the list here, into another one to that section's list.
+  function saved(f: StudyFile, into: StudySection) {
+    if (into === section.id) addUploaded(f);
+    else addToCachedTree(into, f);
+    lastUploaded.current = { section: into, path: f.path };
   }
 
   async function confirmRemove() {
@@ -211,7 +220,7 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
   const empty = tree !== null && tree.files.length === 0;
   const neverSynced = section.hasRepo && empty && tree.lastSyncedAt === null;
   // The folders already used by uploads, offered when you type a folder name.
-  const uploadFolders = [...new Set((tree?.files ?? []).filter((f) => f.uploadPath !== null).map((f) => folderOf(f.uploadPath ?? "")).filter(Boolean))].sort();
+  const uploadFolders = foldersOf((tree?.files ?? []).filter((f) => f.uploadPath !== null).map((f) => f.uploadPath ?? ""));
 
   const uploadButton = (
     <>
@@ -333,20 +342,14 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
         open={uploadOpen}
         folders={uploadFolders}
         onClose={closeUpload}
-        onUploaded={(f) => {
-          addUploaded(f);
-          lastUploaded.current = f.path;
-        }}
+        onUploaded={saved}
       />
       <WebPageDialog
         section={section.id}
         open={webOpen}
         folders={uploadFolders}
         onClose={closeUpload}
-        onSaved={(f) => {
-          addUploaded(f);
-          lastUploaded.current = f.path;
-        }}
+        onSaved={saved}
       />
       <Dialog open={removing !== null} onClose={() => setRemoving(null)} title="Remove this file?">
         <div className={st.uploadForm}>

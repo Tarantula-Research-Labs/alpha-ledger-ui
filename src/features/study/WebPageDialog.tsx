@@ -3,21 +3,24 @@
 import { useEffect, useState } from "react";
 import { Button, Dialog, inputClass } from "@/core/ui";
 import { errorText, saveWebPage, type StudyFile, type StudySection } from "./study";
+import { Destination } from "./Destination";
 import st from "./study.module.css";
 
 interface Props {
+  /** The section that is open: the dialog starts on it. */
   section: StudySection;
   open: boolean;
-  /** Folders already used in this section (offered as you type). */
+  /** Folders already used by uploads in the open section. */
   folders: string[];
   onClose: () => void;
-  /** Called when the page has been saved as a PDF. */
-  onSaved: (file: StudyFile) => void;
+  /** Called when the page has been saved as a PDF, with the section it was saved into. */
+  onSaved: (file: StudyFile, section: StudySection) => void;
 }
 
 // Paste a web page address: the server makes a PDF of the page and saves it in the section like any uploaded PDF.
 export function WebPageDialog({ section, open, folders, onClose, onSaved }: Props) {
   const [url, setUrl] = useState("");
+  const [target, setTarget] = useState(section);
   const [folder, setFolder] = useState("");
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
@@ -32,12 +35,18 @@ export function WebPageDialog({ section, open, folders, onClose, onSaved }: Prop
     }
   }, [open]);
 
+  // The dialog starts on the open section (and follows it if another section is opened).
+  useEffect(() => {
+    setTarget(section);
+    setFolder("");
+  }, [section]);
+
   async function save() {
     setBusy(true);
     setResult(null);
     try {
-      const saved = await saveWebPage(section, url, folder, title);
-      onSaved(saved);
+      const saved = await saveWebPage(target, url, folder, title);
+      onSaved(saved, target);
       setResult({ ok: true, text: `Saved as ${saved.uploadPath}` });
       setUrl("");
       setTitle("");
@@ -47,7 +56,6 @@ export function WebPageDialog({ section, open, folders, onClose, onSaved }: Prop
     setBusy(false);
   }
 
-  const listId = `study-web-folders-${section}`;
   return (
     <Dialog open={open} onClose={onClose} title="Add a web page">
       <div className={st.uploadForm}>
@@ -55,22 +63,7 @@ export function WebPageDialog({ section, open, folders, onClose, onSaved }: Prop
           Web address
           <input className={inputClass} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" disabled={busy} autoFocus />
         </label>
-        <label className={st.field}>
-          Folder (optional)
-          <input
-            className={inputClass}
-            list={listId}
-            value={folder}
-            onChange={(e) => setFolder(e.target.value)}
-            placeholder="e.g. Week 3 or Week 3/Reading"
-            disabled={busy}
-          />
-          <datalist id={listId}>
-            {folders.map((f) => (
-              <option key={f} value={f} />
-            ))}
-          </datalist>
-        </label>
+        <Destination section={target} folder={folder} onSection={setTarget} onFolder={setFolder} openSection={section} openFolders={folders} disabled={busy} />
         <label className={st.field}>
           Title (optional)
           <input className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="The page's own title is used when empty" disabled={busy} />

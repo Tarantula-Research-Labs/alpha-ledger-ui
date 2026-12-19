@@ -141,6 +141,8 @@ export function Viewer({ section, file, onOpened, onBrowse, onToggleFiles, full,
     const url = state.url;
     actions.push({ label: "Download PDF", onSelect: () => window.open(`${url}#print`, "_blank", "noopener,noreferrer") });
   }
+  const source = file?.sourceUrl;
+  if (source) actions.push({ label: "Open original page", onSelect: () => window.open(source, "_blank", "noopener,noreferrer") });
   if (file) actions.push({ label: "Reload", onSelect: () => setTick((t) => t + 1), disabled: state.phase === "loading" });
   if (file?.uploaded) actions.push({ label: "Remove", onSelect: onRemove });
 

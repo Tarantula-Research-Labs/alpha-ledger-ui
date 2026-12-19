@@ -36,6 +36,8 @@ export interface StudyFile {
   uploaded: boolean;
   /** An upload's path inside its section (what the server knows it by); null for a repo file. */
   uploadPath: string | null;
+  /** The web address a page was saved from (a web page saved as a PDF); null for other files. */
+  sourceUrl: string | null;
 }
 
 export interface StudyTree {
@@ -68,6 +70,7 @@ interface ServerUpload {
   size_bytes: number;
   created_at: string;
   version: number;
+  source_url?: string;
 }
 
 interface ServerSync {
@@ -91,6 +94,7 @@ const toTree = (t: ServerTree): StudyTree => ({
     cached: f.cached,
     uploaded: false,
     uploadPath: null,
+    sourceUrl: null,
   })),
 });
 
@@ -103,6 +107,7 @@ const toUploaded = (section: StudySection, u: ServerUpload): StudyFile => ({
   cached: true,
   uploaded: true,
   uploadPath: u.path,
+  sourceUrl: u.source_url ?? null,
 });
 
 /** Compare the GitHub repo with the server's index. Downloads nothing. */
@@ -158,6 +163,15 @@ export async function uploadStudyFile(section: StudySection, folder: string, fil
   const done = await apiRequest<ServerUpload>("/study/uploads/complete", {
     method: "POST",
     body: JSON.stringify({ section, path: start.path, version: start.version }),
+  });
+  return toUploaded(section, done);
+}
+
+/** Save a web page into a section as a PDF. The server fetches the page and makes the PDF, which can take up to a minute. */
+export async function saveWebPage(section: StudySection, url: string, folder: string, title: string): Promise<StudyFile> {
+  const done = await apiRequest<ServerUpload>("/study/uploads/from-url", {
+    method: "POST",
+    body: JSON.stringify({ section, url: url.trim(), folder, title: title.trim() }),
   });
   return toUploaded(section, done);
 }

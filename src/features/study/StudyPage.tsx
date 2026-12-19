@@ -12,6 +12,7 @@ import { Contents } from "./Contents";
 import { FileTree } from "./FileTree";
 import { useSavedChoice, useSavedFlag } from "./savedFlag";
 import { UploadDialog } from "./UploadDialog";
+import { WebPageDialog } from "./WebPageDialog";
 import { Viewer } from "./Viewer";
 import { errorText, folderOf, removeUpload, STUDY_SECTIONS, syncStudy, UPLOADS_FOLDER, useStudyFiles, type OutlineItem, type Passage, type StudyFile, type StudySection, type SyncResult } from "./study";
 import st from "./study.module.css";
@@ -38,6 +39,7 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
   const [treeFolded, setTreeFolded] = useSavedFlag("study.treeFolded"); // desktop: the file list folded away
   const [full, setFull] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [webOpen, setWebOpen] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
   const [pages, setPages] = useState<number | null>(null); // pages of the open PDF, for the Ask panel
   const [page, setPage] = useState<number | null>(null); // the page showing in the open PDF
@@ -61,6 +63,7 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
 
   // Coming back to Study: the file that was open comes back (the link in the left strip carries no ?file=). A file that is gone is not reopened.
   const fileKey = `study.file.${section.id}`;
+  useEffect(() => writeRemembered("study.lastHref", section.href), [section.href]); // the Study icon in the strip opens this section next time
   useEffect(() => {
     if (selected || !tree) return;
     const last = readRemembered<string>(fileKey);
@@ -177,9 +180,10 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
     [router, section.href],
   );
 
-  // Closing the upload dialog opens the file that was uploaded last.
+  // Closing the upload or the web page dialog opens the file that was saved last.
   function closeUpload() {
     setUploadOpen(false);
+    setWebOpen(false);
     const last = lastUploaded.current;
     lastUploaded.current = null;
     if (last) select(last);
@@ -209,7 +213,12 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
   // The folders already used by uploads, offered when you type a folder name.
   const uploadFolders = [...new Set((tree?.files ?? []).filter((f) => f.uploadPath !== null).map((f) => folderOf(f.uploadPath ?? "")).filter(Boolean))].sort();
 
-  const uploadButton = <Button onClick={() => setUploadOpen(true)}>Upload</Button>;
+  const uploadButton = (
+    <>
+      <Button onClick={() => setUploadOpen(true)}>Upload</Button>
+      <Button onClick={() => setWebOpen(true)}>Add web page</Button>
+    </>
+  );
   const actions = section.hasRepo ? (
     <div className={st.sync}>
       <span className={st.synced} data-failed={syncNote?.failed || undefined} role="status">
@@ -325,6 +334,16 @@ export function StudyPage({ section: sectionId }: { section: StudySection }) {
         folders={uploadFolders}
         onClose={closeUpload}
         onUploaded={(f) => {
+          addUploaded(f);
+          lastUploaded.current = f.path;
+        }}
+      />
+      <WebPageDialog
+        section={section.id}
+        open={webOpen}
+        folders={uploadFolders}
+        onClose={closeUpload}
+        onSaved={(f) => {
           addUploaded(f);
           lastUploaded.current = f.path;
         }}

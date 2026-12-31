@@ -5,12 +5,20 @@ import { useEffect, useRef, useState } from "react";
 import { Button, ButtonLink, Dialog, EmptyState, PageHeader } from "@/core/ui";
 import { GearSpinner } from "@/core/ui/GearSpinner";
 import { ServerGate } from "@/features/experiments/ServerGate";
+import { VideoPanel, type VideoTab } from "@/features/videos/VideoPanel";
+import type { PlayerControl } from "@/features/videos/videos";
 import { DestinationDialog, TextDialog } from "./PlaylistDialogs";
 import { Player } from "./Player";
 import { addVideo, clock, errorText, moveVideos, pinPlaylist, refreshPlaylist, removePlaylist, removeVideo, renamePlaylist, totalLength, usePlaylist, videoCount, watchUrl } from "./playlists";
 import pl from "./playlists.module.css";
 
-// One playlist: the player and the video that is open on one side, the list of videos on the other.
+const TABS = [
+  { id: "videos", label: "Videos" },
+  { id: "ask", label: "Ask" },
+  { id: "transcript", label: "Transcript" },
+] as const;
+
+// One playlist: the player and the video that is open on one side; on the other the list of videos, or questions about the open video, or its transcript.
 // The open video is in the address bar (?v=), so a refresh keeps your place. When a video ends, the next one starts.
 // Any playlist can be pinned and renamed. A YouTube playlist can be refreshed; one of your own can have videos added and taken out.
 // Select picks videos to move into one of your own playlists (History can undo it).
@@ -30,6 +38,9 @@ export function PlaylistView({ id }: { id: string }) {
   const [removing, setRemoving] = useState(false);
   const [removeBusy, setRemoveBusy] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  const [tab, setTab] = useState<"videos" | VideoTab>("videos");
+  const [panel, setPanel] = useState<VideoTab | null>(null); // the last of Ask and Transcript: it stays there, hidden, so an answer on its way isn't lost
+  const player = useRef<PlayerControl | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLOListElement>(null);
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -200,7 +211,7 @@ export function PlaylistView({ id }: { id: string }) {
         ) : (
           <div className={pl.view}>
             <div className={pl.stage} ref={stage}>
-              <Player video={current} playlistId={mine ? undefined : playlist.id} autoplay={autoplay} onEnded={ended} />
+              <Player video={current} playlistId={mine ? undefined : playlist.id} autoplay={autoplay} onEnded={ended} control={player} />
               <div className={pl.nowPlaying}>
                 <h2>{current.title}</h2>
                 <p>
@@ -219,8 +230,24 @@ export function PlaylistView({ id }: { id: string }) {
                 </div>
               </div>
             </div>
-            <aside className={pl.listPane} aria-label="Videos">
-              <div className={pl.listHead}>
+            <aside className={pl.listPane} aria-label="Videos" data-tab={tab}>
+              <div className={pl.tabs} role="group" aria-label="Beside the video">
+                {TABS.map((t) => (
+                  <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => {
+                      setTab(t.id);
+                      if (t.id !== "videos") setPanel(t.id);
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              {panel && (
+                <div className={pl.sideBox} hidden={tab === "videos"}>
+                  <VideoPanel key={current.videoId} video={current} tab={panel} player={player} />
+                </div>
+              )}
+              <div className={pl.listHead} hidden={tab !== "videos"}>
                 {selected ? (
                   <>
                     <label className={pl.all}>
@@ -247,7 +274,7 @@ export function PlaylistView({ id }: { id: string }) {
                   </>
                 )}
               </div>
-              <ol className={pl.videoList} ref={list}>
+              <ol className={pl.videoList} ref={list} hidden={tab !== "videos"}>
                 {videos.map((v, i) => (
                   <li key={v.videoId} className={pl.videoItem}>
                     <button

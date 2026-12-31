@@ -7,6 +7,8 @@ import { formatCount } from "@/core/format";
 import type { ModelPick } from "@/features/chats/Composer";
 import { DestinationDialog } from "@/features/playlists/PlaylistDialogs";
 import { Player } from "@/features/playlists/Player";
+import { VideoPanel, type VideoTab } from "@/features/videos/VideoPanel";
+import type { PlayerControl } from "@/features/videos/videos";
 import { clock, totalLength, watchUrl } from "@/features/playlists/playlists";
 import { CheckpointCard } from "./CheckpointCard";
 import { PathChat } from "./PathChat";
@@ -49,6 +51,8 @@ export function PathView({ goalId, path, pick, talking, onPath, onBuild, startin
   const [adding, setAdding] = useState<{ topic: number; item: number } | null>(null);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<VideoTab | null>(null); // what is open under the player
+  const player = useRef<PlayerControl | null>(null);
   const stage = useRef<HTMLDivElement>(null);
 
   // Every video of the path in order (courses open on YouTube, so they aren't in it).
@@ -173,6 +177,7 @@ export function PathView({ goalId, path, pick, talking, onPath, onBuild, startin
               video={{ videoId: current.id, title: current.title, channel: current.channel, durationSeconds: current.durationSeconds, thumbnail: current.thumbnail, embeddable: current.embeddable }}
               autoplay
               onEnded={ended}
+              control={player}
             />
             <div className={g.pathHead}>
               <strong>{current.title}</strong>
@@ -183,11 +188,22 @@ export function PathView({ goalId, path, pick, talking, onPath, onBuild, startin
                 <Button onClick={() => setPlaying(videos[now + 1].key)} disabled={now === videos.length - 1}>
                   Next ›
                 </Button>
+                <Button aria-pressed={tab === "ask"} onClick={() => setTab(tab === "ask" ? null : "ask")}>
+                  Ask
+                </Button>
+                <Button aria-pressed={tab === "transcript"} onClick={() => setTab(tab === "transcript" ? null : "transcript")}>
+                  Transcript
+                </Button>
                 <Button variant="quiet" onClick={() => setPlaying(null)}>
                   Close
                 </Button>
               </div>
             </div>
+            {tab && (
+              <section className={g.videoPanel} aria-label={tab === "ask" ? "Ask about this video" : "Transcript"}>
+                <VideoPanel key={current.id} video={{ videoId: current.id, title: current.title, channel: current.channel }} tab={tab} player={player} />
+              </section>
+            )}
           </div>
         )}
 

@@ -1,0 +1,21 @@
+/* The panel beside the player: questions about the open video, or its transcript. It fills the box it is put in. */
+
+.panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.hint { margin: 0; color: var(--muted); font-size: var(--fs-xs); line-height: 1.5; }
+.hint[data-failed] { color: var(--red); }
+.start { flex: 1; min-height: 0; overflow: auto; display: grid; align-content: start; justify-items: start; gap: 12px; padding: 16px 14px; font-size: var(--fs-sm); line-height: 1.5; }
+.start p { margin: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+.paste { display: grid; gap: 10px; width: 100%; }
+.paste label { display: grid; gap: 6px; }
+.empty { padding: 16px 14px; font-size: var(--fs-sm); line-height: 1.55; }
+.empty p { margin: 0 0 8px; }
+
+.bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.bar > :first-child { margin-right: auto; }
+.panel > .hint { padding: 8px 14px; }
+.lines { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 10px 14px; list-style: none; display: grid; gap: 12px; align-content: start; font-size: var(--fs-sm); line-height: 1.55; }
+.lines li { display: flex; gap: 10px; }
+.lines li > :last-child { min-width: 0; overflow-wrap: anywhere; }
+.time { flex: none; min-width: 48px; color: var(--accent); font-variant-numeric: tabular-nums; text-decoration: none; }
+.time:hover, .time:focus-visible { text-decoration: underline; text-underline-offset: 3px; }

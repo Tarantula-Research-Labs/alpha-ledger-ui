@@ -34,6 +34,7 @@
 .pathHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .pathHead strong { font-size: var(--fs-md); }
 .stage { display: grid; gap: 10px; scroll-margin-top: 76px; }
+.videoPanel { display: flex; flex-direction: column; height: min(560px, 80dvh); border: 1px solid var(--line-strong); border-radius: var(--r-panel); background: var(--panel); overflow: hidden; }
 .stageBlock { display: grid; gap: 12px; }
 .stageBlock > h2 { margin: 6px 0 0; font-size: var(--fs-lg); font-weight: 600; }
 .picks { list-style: none; margin: 0; padding: 0; }

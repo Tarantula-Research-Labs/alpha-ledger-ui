@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import type { PlayerControl } from "@/features/videos/videos";
 import { watchUrl, type PlaylistVideo } from "./playlists";
 import pl from "./playlists.module.css";
 
@@ -9,6 +10,9 @@ interface YTPlayer {
   loadVideoById(videoId: string): void;
   cueVideoById(videoId: string): void;
   stopVideo(): void;
+  playVideo(): void;
+  seekTo(seconds: number, allowSeekAhead: boolean): void;
+  getCurrentTime(): number;
   destroy(): void;
 }
 interface YTNamespace {
@@ -60,12 +64,14 @@ interface Props {
   autoplay: boolean;
   /** The video finished. */
   onEnded: () => void;
+  /** Filled while the player can be steered: jump to a time, ask where it is. */
+  control?: RefObject<PlayerControl | null>;
 }
 
 // The YouTube player for the open video. When one ends, onEnded moves on to the next. A video whose owner blocks playing it
 // outside YouTube shows its thumbnail and a link instead. If YouTube's script can't load (an ad blocker, say), a plain
 // embedded player is used: it plays, but doesn't move on by itself.
-export function Player({ video, playlistId, autoplay, onEnded }: Props) {
+export function Player({ video, playlistId, autoplay, onEnded, control }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const player = useRef<YTPlayer | null>(null);
   const ended = useRef(onEnded);
@@ -121,6 +127,22 @@ export function Player({ video, playlistId, autoplay, onEnded }: Props) {
     else if (autoplay) p.loadVideoById(video.videoId);
     else p.cueVideoById(video.videoId);
   }, [ready, video.videoId, video.embeddable, autoplay]);
+
+  useEffect(() => {
+    const p = player.current;
+    if (!control || !ready || !p || !video.embeddable) return;
+    control.current = {
+      seek: (seconds) => {
+        p.seekTo(seconds, true);
+        p.playVideo();
+        host.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); // on a phone the player is above the panel
+      },
+      now: () => p.getCurrentTime() || 0,
+    };
+    return () => {
+      control.current = null;
+    };
+  }, [control, ready, video.embeddable]);
 
   return (
     <div className={pl.player}>

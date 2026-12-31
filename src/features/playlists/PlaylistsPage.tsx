@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { readRemembered, writeRemembered } from "@/core/remember";
 import { Button, ButtonLink, EmptyState, PageHeader } from "@/core/ui";
 import { GearSpinner } from "@/core/ui/GearSpinner";
 import { PinIcon, PlaylistsIcon } from "@/core/ui/icons";
@@ -10,53 +11,58 @@ import { DestinationDialog, TextDialog } from "./PlaylistDialogs";
 import { createPlaylist, errorText, importPlaylist, mergePlaylists, pinPlaylist, totalLength, usePlaylists, videoCount, type PlaylistCard } from "./playlists";
 import pl from "./playlists.module.css";
 
-function CardFace({ card }: { card: PlaylistCard }) {
+// The page's four sections. A pinned playlist is only in Pinned, whichever kind it is. Nothing goes in the goal-based one yet: Luv will
+// decide what belongs there (sectionOf is the place to say so).
+type SectionId = "pinned" | "mine" | "imported" | "goals";
+const SECTIONS: { id: SectionId; title: string; /** For the button on a phone. */ short?: string; empty: string }[] = [
+  { id: "pinned", title: "Pinned", empty: "Pin a playlist and it moves here." },
+  { id: "mine", title: "Self-created", empty: "Make a playlist of your own, then add videos to it." },
+  { id: "imported", title: "Imported", empty: "Paste the link of a public or unlisted YouTube playlist to add it." },
+  { id: "goals", title: "Systematic and Organized Learning (Goal Based)", short: "Goal Based", empty: "Nothing here yet." },
+];
+const SECTION_KEY = "playlists.section";
+const sectionOf = (c: PlaylistCard): SectionId => (c.pinnedAt !== null ? "pinned" : c.kind === "mine" ? "mine" : "imported");
+
+function RowFace({ card }: { card: PlaylistCard }) {
+  const about = [
+    card.pinnedAt !== null && (card.kind === "mine" ? "Self-created" : "Imported"),
+    card.kind === "youtube" && card.channel,
+    videoCount(card.videoCount),
+    card.videoCount > 0 && totalLength(card.totalSeconds),
+  ];
   return (
     <>
-      <span className={pl.thumb}>
-        {card.thumbnail ? (
-          <img src={card.thumbnail} alt="" loading="lazy" />
-        ) : (
-          <span className={pl.thumbEmpty}>
-            <PlaylistsIcon />
-          </span>
-        )}
-        {card.kind === "mine" && <span className={pl.tag}>Mine</span>}
-      </span>
-      <span className={pl.cardBody}>
+      <span className={pl.thumb}>{card.thumbnail ? <img src={card.thumbnail} alt="" loading="lazy" /> : <PlaylistsIcon />}</span>
+      <span className={pl.vtext}>
         <strong className={pl.cardTitle}>{card.title}</strong>
-        <span className={pl.cardMeta}>{card.kind === "youtube" ? card.channel : "Your playlist"}</span>
-        <span className={pl.cardMeta}>
-          {videoCount(card.videoCount)}
-          {card.videoCount > 0 && ` · ${totalLength(card.totalSeconds)}`}
-        </span>
+        <span className={pl.cardMeta}>{about.filter(Boolean).join(" · ")}</span>
       </span>
     </>
   );
 }
 
-// A card while you pick playlists to merge: a click picks it, and shows its place in the order.
-function PickCard({ card, place, onPick }: { card: PlaylistCard; place: number; onPick: () => void }) {
+// A playlist while you pick the ones to merge: a click picks it, and shows its place in the order.
+function PickRow({ card, place, onPick }: { card: PlaylistCard; place: number; onPick: () => void }) {
   return (
-    <div className={pl.cardWrap}>
-      <button type="button" className={pl.card} aria-pressed={place > 0} onClick={onPick}>
-        <CardFace card={card} />
+    <li className={pl.row}>
+      <button type="button" className={pl.rowMain} aria-pressed={place > 0} onClick={onPick}>
+        <RowFace card={card} />
       </button>
       {place > 0 && (
         <span className={pl.place} aria-hidden="true">
           {place}
         </span>
       )}
-    </div>
+    </li>
   );
 }
 
-function Card({ card, onPin, pinning }: { card: PlaylistCard; onPin: () => void; pinning: boolean }) {
+function Row({ card, onPin, pinning }: { card: PlaylistCard; onPin: () => void; pinning: boolean }) {
   const pinned = card.pinnedAt !== null;
   return (
-    <div className={pl.cardWrap}>
-      <Link href={`/playlists/${encodeURIComponent(card.id)}`} className={pl.card}>
-        <CardFace card={card} />
+    <li className={pl.row}>
+      <Link href={`/playlists/${encodeURIComponent(card.id)}`} className={pl.rowMain}>
+        <RowFace card={card} />
       </Link>
       <button
         type="button"
@@ -69,11 +75,12 @@ function Card({ card, onPin, pinning }: { card: PlaylistCard; onPin: () => void;
       >
         <PinIcon filled={pinned} />
       </button>
-    </div>
+    </li>
   );
 }
 
-// Every playlist as a card; click one to open its videos. Add a YouTube playlist by link, or make your own. Merge moves the videos
+// Every playlist, in four sections side by side: Pinned, Self-created, Imported and goal-based learning (on a phone, four buttons switch between them).
+// Click one to open its videos. Add a YouTube playlist by link, or make your own. Merge moves the videos
 // of several playlists into one of your own; Sort asks a model to group videos by topic; History lists all of that, and can undo it.
 export function PlaylistsPage() {
   const { cards, loading, error, reload, added, changed } = usePlaylists();
@@ -83,6 +90,15 @@ export function PlaylistsPage() {
   const [note, setNote] = useState<{ text: string; failed: boolean } | null>(null);
   const [picked, setPicked] = useState<string[] | null>(null); // the playlists to merge, in the order you picked them; null when you aren't merging
   const [merging, setMerging] = useState(false);
+  const [chosen, setChosen] = useState<SectionId | null>(null); // the section open on a phone; null until you pick one
+
+  useEffect(() => {
+    const saved = readRemembered<SectionId>(SECTION_KEY);
+    if (SECTIONS.some((s) => s.id === saved)) setChosen(saved);
+  }, []);
+
+  const inSection = (id: SectionId) => (cards ?? []).filter((c) => sectionOf(c) === id);
+  const open: SectionId = chosen ?? (inSection("pinned").length > 0 ? "pinned" : "mine");
 
   async function togglePin(card: PlaylistCard) {
     setPinning(card.id);
@@ -115,10 +131,6 @@ export function PlaylistsPage() {
           {note.text}
         </span>
       )}
-      <Button variant="primary" onClick={() => setAdding(true)}>
-        Add playlist
-      </Button>
-      <Button onClick={() => setMaking(true)}>New playlist</Button>
       {cards && cards.length > 0 && (
         <Button
           onClick={() => {
@@ -134,6 +146,13 @@ export function PlaylistsPage() {
     </div>
   );
 
+  const ADD: Record<SectionId, ReactNode> = {
+    pinned: null,
+    mine: <Button onClick={() => setMaking(true)}>New playlist</Button>,
+    imported: <Button onClick={() => setAdding(true)}>Add playlist</Button>,
+    goals: null,
+  };
+
   return (
     <div className={pl.page}>
       <PageHeader title="Playlists" sub="Your YouTube study playlists in one place, apart from everything else on YouTube." actions={actions} />
@@ -144,32 +163,54 @@ export function PlaylistsPage() {
           <EmptyState title="The playlists couldn't be loaded." action={<Button onClick={() => void reload()}>Try again</Button>}>
             <p>{error}</p>
           </EmptyState>
-        ) : cards && cards.length === 0 ? (
-          <EmptyState
-            title="No playlists yet"
-            action={
-              <div className={pl.actions}>
-                <Button variant="primary" onClick={() => setAdding(true)}>
-                  Add a playlist
-                </Button>
-                <Button onClick={() => setMaking(true)}>New playlist</Button>
-              </div>
-            }
-          >
-            <p>Paste the link of a public or unlisted YouTube playlist and it appears here with its name and videos. Or make a playlist of your own and add single videos to it.</p>
-          </EmptyState>
         ) : (
-          <ul className={pl.grid}>
-            {(cards ?? []).map((c) => (
-              <li key={c.id}>
-                {picked ? (
-                  <PickCard card={c} place={picked.indexOf(c.id) + 1} onPick={() => setPicked(picked.includes(c.id) ? picked.filter((id) => id !== c.id) : [...picked, c.id])} />
-                ) : (
-                  <Card card={c} onPin={() => void togglePin(c)} pinning={pinning === c.id} />
-                )}
-              </li>
-            ))}
-          </ul>
+          <>
+            <div className={pl.sections} role="group" aria-label="Section to show">
+              {SECTIONS.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  aria-pressed={open === s.id}
+                  onClick={() => {
+                    setChosen(s.id);
+                    writeRemembered(SECTION_KEY, s.id);
+                  }}
+                >
+                  {s.short ?? s.title} <span>{inSection(s.id).length}</span>
+                </button>
+              ))}
+            </div>
+            <div className={pl.panels}>
+              {SECTIONS.map((s) => (
+                <section key={s.id} className={pl.panel} data-open={open === s.id || undefined} aria-label={s.title}>
+                  <div className={pl.panelHead}>
+                    <h2>
+                      {s.title} <span>{inSection(s.id).length}</span>
+                    </h2>
+                    {!picked && ADD[s.id]}
+                  </div>
+                  {inSection(s.id).length === 0 ? (
+                    <p className={pl.panelEmpty}>{s.empty}</p>
+                  ) : (
+                    <ul className={pl.rows}>
+                      {inSection(s.id).map((c) =>
+                        picked ? (
+                          <PickRow
+                            key={c.id}
+                            card={c}
+                            place={picked.indexOf(c.id) + 1}
+                            onPick={() => setPicked(picked.includes(c.id) ? picked.filter((id) => id !== c.id) : [...picked, c.id])}
+                          />
+                        ) : (
+                          <Row key={c.id} card={c} onPin={() => void togglePin(c)} pinning={pinning === c.id} />
+                        ),
+                      )}
+                    </ul>
+                  )}
+                </section>
+              ))}
+            </div>
+          </>
         )}
       </ServerGate>
       <TextDialog

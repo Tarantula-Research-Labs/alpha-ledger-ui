@@ -90,7 +90,7 @@ interface DestinationProps {
 
 const NEW = "";
 
-// Where videos go: one of your own playlists, or a new one. Used by Move to….
+// Where videos go: one of your own playlists (not one made from a goal: that one follows its study path), or a new one. Used by Move to….
 export function DestinationDialog({ open, onClose, title, hint, except, submit, busyText, onSubmit }: DestinationProps) {
   const [mine, setMine] = useState<PlaylistCard[] | null>(null);
   const [picked, setPicked] = useState(NEW);
@@ -106,7 +106,7 @@ export function DestinationDialog({ open, onClose, title, hint, except, submit, 
     setName("");
     setError(null);
     listPlaylists().then(
-      (cards) => !left && setMine(cards.filter((c) => c.kind === "mine" && c.id !== except)),
+      (cards) => !left && setMine(cards.filter((c) => c.kind === "mine" && c.goalId === null && c.id !== except)),
       (e) => {
         if (left) return;
         setMine([]);

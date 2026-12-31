@@ -66,7 +66,8 @@ function Summary({ summary, hasPath, onBuild, starting, error }: { summary: Goal
   );
 }
 
-// One goal, in two views: the chat (a model asks what you know and want, and sums it up beside the chat) and the study path built from it.
+// One goal, in two views: its questions (a model asks what you know and want, and sums it up beside the chat) and the study path built from it,
+// with a chat beside it to change the path (on a narrow screen that chat is a view of its own).
 // id = "new" is an empty page: the goal is made on the server when the model answers your first message.
 export function GoalPage({ id }: { id: string }) {
   const router = useRouter();
@@ -74,7 +75,7 @@ export function GoalPage({ id }: { id: string }) {
   const isNew = id === "new";
   const [goal, setGoal] = useState<Goal | null>(null);
   const [path, setPath] = useState<StudyPath | null>(null);
-  const [view, setView] = useState<"path" | "chat">("chat");
+  const [view, setView] = useState<"path" | "talk" | "chat">("chat");
   const [starting, setStarting] = useState(false);
   const [buildError, setBuildError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<{ message: string; missing: boolean } | null>(null);
@@ -195,6 +196,17 @@ export function GoalPage({ id }: { id: string }) {
   }
 
   const summary = goal?.summary ?? null;
+  const pick = {
+    models,
+    checking,
+    checkFailed,
+    model,
+    onModel: (name: string) => {
+      setModel(name);
+      writeRemembered(MODEL_KEY, name);
+    },
+    onRecheck: () => void check(true),
+  };
   let body;
   if (loadError) {
     body = (
@@ -206,7 +218,7 @@ export function GoalPage({ id }: { id: string }) {
     body = <GearSpinner label="Loading the goal…" />;
   } else {
     body = (
-      <div className={g.layout} data-summary={summary ? true : undefined} hidden={view === "path" && path !== null}>
+      <div className={g.layout} data-summary={summary ? true : undefined} hidden={view !== "chat" && path !== null}>
         <div className={g.chat}>
           <Messages
             lines={[...(goal?.messages ?? []), ...(waiting ? [{ role: "user" as const, text: waiting }] : [])]}
@@ -226,15 +238,7 @@ export function GoalPage({ id }: { id: string }) {
             waiting={waiting !== null}
             error={error}
             note={isNew ? "It asks 4 or 5 short questions, then sums up what it understood." : "You can change the model at any time."}
-            models={models}
-            checking={checking}
-            checkFailed={checkFailed}
-            model={model}
-            onModel={(name) => {
-              setModel(name);
-              writeRemembered(MODEL_KEY, name);
-            }}
-            onRecheck={() => void check(true)}
+            {...pick}
           />
         </div>
         {summary && <Summary summary={summary} hasPath={path !== null} onBuild={() => void build(false)} starting={starting} error={path ? null : buildError} />}
@@ -266,19 +270,22 @@ export function GoalPage({ id }: { id: string }) {
             <button type="button" aria-pressed={view === "path"} onClick={() => setView("path")}>
               Study path
             </button>
+            <button type="button" className={g.narrowOnly} aria-pressed={view === "talk"} onClick={() => setView("talk")}>
+              Change by chat
+            </button>
             <button type="button" aria-pressed={view === "chat"} onClick={() => setView("chat")}>
-              Chat and summary
+              Goal and summary
             </button>
           </div>
         )}
-        {path && !loadError && view === "path" && (
+        {path && !loadError && view !== "chat" && (
           <>
             {buildError && (
               <p className={g.hint} data-failed role="alert">
                 {buildError}
               </p>
             )}
-            <PathView goalId={id} path={path} onPath={setPath} onBuild={(again) => void build(again)} starting={starting} />
+            <PathView goalId={id} path={path} pick={pick} talking={view === "talk"} onPath={setPath} onBuild={(again) => void build(again)} starting={starting} />
           </>
         )}
         {body}
@@ -304,7 +311,7 @@ export function GoalPage({ id }: { id: string }) {
       </Dialog>
       <Dialog open={removing} onClose={() => !busy && setRemoving(false)} title="Delete this goal?">
         <div className={g.form}>
-          <p>The goal disappears from your list. A copy of its conversation stays in storage, but this page can&apos;t bring it back.</p>
+          <p>The goal and its study path disappear from your list; a playlist you finalized stays. A copy of its conversation stays in storage, but this page can&apos;t bring it back.</p>
           <div className={g.actions}>
             <Button variant="quiet" onClick={() => setRemoving(false)} disabled={busy}>
               Cancel

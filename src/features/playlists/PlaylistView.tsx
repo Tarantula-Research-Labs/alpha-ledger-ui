@@ -154,7 +154,9 @@ export function PlaylistView({ id }: { id: string }) {
           {note.text}
         </span>
       )}
-      {mine ? (
+      {playlist.goalId ? (
+        <ButtonLink href={`/playlists/goals/${playlist.goalId}`}>Study path and chat</ButtonLink>
+      ) : mine ? (
         <Button variant="primary" onClick={() => setAddingVideo(true)}>
           Add video
         </Button>
@@ -184,7 +186,7 @@ export function PlaylistView({ id }: { id: string }) {
       <PageHeader
         title={playlist.title}
         back={back}
-        sub={`${mine ? "Your playlist" : playlist.channel} · ${videoCount(playlist.videoCount)}${playlist.videoCount > 0 ? ` · ${totalLength(playlist.totalSeconds)}` : ""}`}
+        sub={`${playlist.goalId ? "From your goal" : mine ? "Your playlist" : playlist.channel} · ${videoCount(playlist.videoCount)}${playlist.videoCount > 0 ? ` · ${totalLength(playlist.totalSeconds)}` : ""}`}
         actions={actions}
       />
       <ServerGate>

@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, apiRequest } from "@/core/api";
 import { useLedger } from "@/data/LedgerProvider";
+import { getPlaylist } from "@/features/playlists/playlists";
 
 export const errorText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
@@ -14,6 +15,8 @@ export interface GoalCard {
   state: "asking" | "ready";
   /** The study path: null = none yet; "stopped" = not finished, it can be continued. */
   path: "building" | "ready" | "stopped" | null;
+  /** "5/24": watched and all videos of the path. */
+  progress: string | null;
   /** The model asked last. */
   model: string;
   updatedAt: string;
@@ -49,12 +52,13 @@ interface ServerCard {
   title: string;
   state: "asking" | "ready";
   path?: "building" | "ready" | "stopped" | null;
+  progress?: string | null;
   model: string;
   updated_at: string;
 }
 type ServerGoal = { goal: ServerCard; messages: GoalMessage[]; summary: GoalSummary | null };
 
-const toCard = (g: ServerCard): GoalCard => ({ id: g.id, title: g.title, state: g.state, path: g.path ?? null, model: g.model, updatedAt: g.updated_at });
+const toCard = (g: ServerCard): GoalCard => ({ id: g.id, title: g.title, state: g.state, path: g.path ?? null, progress: g.progress ?? null, model: g.model, updatedAt: g.updated_at });
 
 // The server's list can lag a moment behind a change: what this browser has just seen wins.
 const fresh = new Map<string, GoalCard>();
@@ -134,6 +138,21 @@ export interface PathTopic {
   picks: PathItem[];
 }
 
+/** A line of the conversation about the path. what = what the change really did. */
+export interface PathLine extends GoalMessage {
+  what?: string[];
+}
+
+/** Questions and a task on a stage, your answers, and what the model says about them. */
+export interface Checkpoint {
+  questions: { kind: "question" | "task"; q: string }[];
+  answers: string[];
+  /** One per question once your answers were checked; null for a question you left out. */
+  results: ({ verdict: "right" | "partly" | "wrong"; feedback: string } | null)[];
+  /** What to watch again. */
+  review: string;
+}
+
 export interface StudyPath {
   state: "building" | "ready" | "stopped";
   /** What is being done right now. */
@@ -143,6 +162,15 @@ export interface StudyPath {
   /** The goal has changed since the path was built. */
   outdated: boolean;
   topics: PathTopic[];
+  /** The ids of the videos you watched. */
+  watched: Set<string>;
+  /** By the stage's name. */
+  checkpoints: Record<string, Checkpoint>;
+  /** The conversation in which you change the path. */
+  chat: PathLine[];
+  canUndo: boolean;
+  /** The playlist made of it by Finalize; changed = the path isn't what the playlist was made of any more. */
+  final: { playlistId: string; title: string; changed: boolean } | null;
 }
 
 interface ServerPick {
@@ -167,6 +195,12 @@ interface ServerPath {
     error: string | null;
     hours_per_week: number | null;
     outdated: boolean;
+    /** The next five are missing on an older server. */
+    watched?: Record<string, string>;
+    checkpoints?: Record<string, Checkpoint>;
+    chat?: PathLine[];
+    can_undo?: boolean;
+    final?: { playlist_id: string; title: string; changed: boolean } | null;
     topics: { stage: string; title: string; level: string; covers: string; state: "waiting" | "done" | "failed"; error?: string | null; missing?: string; youtube_error?: string | null; picks: ServerPick[] }[];
   } | null;
 }
@@ -193,6 +227,11 @@ const toPath = ({ path: p }: ServerPath): StudyPath | null =>
     error: p.error,
     hoursPerWeek: p.hours_per_week,
     outdated: p.outdated,
+    watched: new Set(Object.keys(p.watched ?? {})),
+    checkpoints: p.checkpoints ?? {},
+    chat: p.chat ?? [],
+    canUndo: p.can_undo ?? false,
+    final: p.final ? { playlistId: p.final.playlist_id, title: p.final.title, changed: p.final.changed } : null,
     topics: p.topics.map((t) => ({
       stage: t.stage,
       title: t.title,
@@ -214,6 +253,19 @@ export const getPath = (id: string) => pathCall(id);
 export const buildPath = (id: string, model: string, again: boolean) => pathCall(id, "", { model, again });
 /** Use a video's alternative instead. */
 export const swapPick = (id: string, topic: number, item: number) => pathCall(id, "/swap", { topic, item });
+export const watchPick = (id: string, topic: number, item: number, watched: boolean) => pathCall(id, "/watched", { topic, item, watched });
+/** Talk about the path: ask, or say what to change. New videos are looked for in the background. */
+export const sayToPath = (id: string, text: string, model: string) => pathCall(id, "/say", { text, model });
+/** Make the path a playlist, or bring that playlist up to date. */
+export async function finalizePath(id: string) {
+  const path = await pathCall(id, "/finalize", {});
+  if (path?.final) await getPlaylist(path.final.playlistId).catch(() => {}); // so the Playlists page shows it at once
+  return path;
+}
+export const undoChange = (id: string) => pathCall(id, "/undo", {});
+/** New questions for a stage (its place in the path, from 0). */
+export const newCheckpoint = (id: string, stage: number, model: string) => pathCall(id, "/checkpoint", { stage, model });
+export const checkAnswers = (id: string, stage: number, answers: string[], model: string) => pathCall(id, "/checkpoint/answers", { stage, answers, model });
 /** Save a new video in one of your own playlists (to), or import a course (no `to`). */
 export const addPick = (id: string, topic: number, item: number, to?: { toId: string } | { newTitle: string }) =>
   pathCall(id, "/add", { topic, item, ...(to && ("toId" in to ? { to_id: to.toId } : { new_title: to.newTitle })) });

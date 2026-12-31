@@ -23,6 +23,8 @@ export interface PlaylistCard {
   pinnedAt: string | null;
   /** YouTube's own name, only when you renamed a YouTube playlist. */
   youtubeTitle: string | null;
+  /** The goal whose finished study path this playlist is; null for any other playlist. */
+  goalId: string | null;
 }
 
 export interface PlaylistVideo {
@@ -52,6 +54,7 @@ interface ServerCard {
   /** Missing on an older server. */
   pinned_at?: string | null;
   youtube_title?: string | null;
+  goal_id?: string | null;
 }
 
 interface ServerVideo {
@@ -77,6 +80,7 @@ const toCard = (c: ServerCard): PlaylistCard => ({
   refreshedAt: c.refreshed_at,
   pinnedAt: c.pinned_at ?? null,
   youtubeTitle: c.youtube_title ?? null,
+  goalId: c.goal_id ?? null,
 });
 
 const toVideo = (v: ServerVideo): PlaylistVideo => ({
@@ -108,6 +112,7 @@ export const cardOf = (p: Playlist): PlaylistCard => ({
   refreshedAt: p.refreshedAt,
   pinnedAt: p.pinnedAt,
   youtubeTitle: p.youtubeTitle,
+  goalId: p.goalId,
 });
 
 const remember = (p: Playlist): Playlist => {

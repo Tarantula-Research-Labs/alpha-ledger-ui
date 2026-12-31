@@ -33,7 +33,7 @@ export function AddVideoDialog({ open, onClose, cards, onSaved }: { open: boolea
   const [saved, setSaved] = useState<Playlist | null>(null);
   const round = useRef(0); // answers to an earlier link (or a closed dialog) are ignored
 
-  const mine = cards.filter((c) => c.kind === "mine");
+  const mine = cards.filter((c) => c.kind === "mine" && c.goalId === null);
 
   function reset() {
     round.current++;

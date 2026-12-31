@@ -14,7 +14,8 @@ import { TextDialog } from "./PlaylistDialogs";
 import { createPlaylist, errorText, importPlaylist, pinPlaylist, totalLength, usePlaylists, videoCount, type PlaylistCard } from "./playlists";
 import pl from "./playlists.module.css";
 
-// The page's four sections. A pinned playlist is only in Pinned, whichever kind it is. The goal-based one lists goals, not playlists.
+// The page's four sections. A pinned playlist is only in Pinned, whichever kind it is. The goal-based one has the playlists made from your goals,
+// and the goals whose study path isn't a playlist yet.
 type SectionId = "pinned" | "mine" | "imported" | "goals";
 const SECTIONS: { id: SectionId; title: string; /** For the button on a phone. */ short?: string; empty: string }[] = [
   { id: "pinned", title: "Pinned", empty: "Pin a playlist and it moves here." },
@@ -23,14 +24,17 @@ const SECTIONS: { id: SectionId; title: string; /** For the button on a phone. *
   { id: "goals", title: "Systematic and Organized Learning (Goal Based)", short: "Goal Based", empty: "Tell a model what you want to master, and it asks what it needs to know to plan your study." },
 ];
 const SECTION_KEY = "playlists.section";
-const sectionOf = (c: PlaylistCard): SectionId => (c.pinnedAt !== null ? "pinned" : c.kind === "mine" ? "mine" : "imported");
+const sectionOf = (c: PlaylistCard): SectionId => (c.pinnedAt !== null ? "pinned" : c.goalId !== null ? "goals" : c.kind === "mine" ? "mine" : "imported");
 
-function RowFace({ card }: { card: PlaylistCard }) {
+const watchedText = (goal: GoalCard | undefined) => goal?.progress && `${goal.progress.replace("/", " of ")} watched`;
+
+function RowFace({ card, goal }: { card: PlaylistCard; goal?: GoalCard }) {
   const about = [
-    card.pinnedAt !== null && (card.kind === "mine" ? "Self-created" : "Imported"),
+    card.pinnedAt !== null && (card.goalId !== null ? "Goal Based" : card.kind === "mine" ? "Self-created" : "Imported"),
     card.kind === "youtube" && card.channel,
     videoCount(card.videoCount),
     card.videoCount > 0 && totalLength(card.totalSeconds),
+    watchedText(goal),
   ];
   return (
     <>
@@ -43,12 +47,12 @@ function RowFace({ card }: { card: PlaylistCard }) {
   );
 }
 
-function Row({ card, onPin, pinning }: { card: PlaylistCard; onPin: () => void; pinning: boolean }) {
+function Row({ card, goal, onPin, pinning }: { card: PlaylistCard; /** The goal it was made from. */ goal?: GoalCard; onPin: () => void; pinning: boolean }) {
   const pinned = card.pinnedAt !== null;
   return (
     <li className={pl.row}>
       <Link href={`/playlists/${encodeURIComponent(card.id)}`} className={pl.rowMain}>
-        <RowFace card={card} />
+        <RowFace card={card} goal={goal} />
       </Link>
       <button
         type="button"
@@ -74,7 +78,7 @@ function GoalRow({ goal }: { goal: GoalCard }) {
         <span className={pl.vtext}>
           <strong className={pl.cardTitle}>{goal.title}</strong>
           <span className={pl.cardMeta}>
-            {goal.path ? PATH_STATE[goal.path] : goal.state === "ready" ? "Ready to build" : "Questions to answer"} · {formatDateTime(goal.updatedAt)}
+            {goal.path === "ready" && goal.progress ? `Not finalized · ${watchedText(goal)}` : goal.path ? PATH_STATE[goal.path] : goal.state === "ready" ? "Ready to build" : "Questions to answer"} · {formatDateTime(goal.updatedAt)}
           </span>
         </span>
       </Link>
@@ -101,7 +105,9 @@ export function PlaylistsPage() {
   }, []);
 
   const inSection = (id: SectionId) => (cards ?? []).filter((c) => sectionOf(c) === id);
-  const countOf = (id: SectionId) => (id === "goals" ? (goals?.length ?? 0) : inSection(id).length);
+  // A goal shows here itself until its path is a playlist; then the playlist takes its place.
+  const openGoals = (goals ?? []).filter((x) => !(cards ?? []).some((c) => c.goalId === x.id));
+  const countOf = (id: SectionId) => inSection(id).length + (id === "goals" ? openGoals.length : 0);
   const open: SectionId = chosen ?? (inSection("pinned").length > 0 ? "pinned" : "mine");
 
   async function togglePin(card: PlaylistCard) {
@@ -180,18 +186,13 @@ export function PlaylistsPage() {
                       <p>{goalsError}</p>
                       <Button onClick={() => void reloadGoals()}>Try again</Button>
                     </div>
-                  ) : s.id === "goals" && goals && goals.length > 0 ? (
-                    <ul className={pl.rows}>
-                      {goals.map((goal) => (
-                        <GoalRow key={goal.id} goal={goal} />
-                      ))}
-                    </ul>
                   ) : countOf(s.id) === 0 ? (
                     <p className={pl.panelEmpty}>{s.empty}</p>
                   ) : (
                     <ul className={pl.rows}>
+                      {s.id === "goals" && openGoals.map((goal) => <GoalRow key={goal.id} goal={goal} />)}
                       {inSection(s.id).map((c) => (
-                        <Row key={c.id} card={c} onPin={() => void togglePin(c)} pinning={pinning === c.id} />
+                        <Row key={c.id} card={c} goal={goals?.find((x) => x.id === c.goalId)} onPin={() => void togglePin(c)} pinning={pinning === c.id} />
                       ))}
                     </ul>
                   )}

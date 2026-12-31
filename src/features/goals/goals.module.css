@@ -26,7 +26,11 @@
 .views { display: flex; gap: 6px; margin-bottom: 14px; }
 .views button { min-height: 36px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--panel); color: var(--text); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .views button[aria-pressed="true"] { background: var(--btn-primary-bg); color: #fff; font-weight: 600; }
-.path { display: grid; gap: 16px; max-width: 1000px; }
+.study { display: grid; grid-template-columns: minmax(0, 1fr) clamp(360px, 34vw, 620px); gap: 16px; align-items: start; }
+.path { display: grid; gap: 16px; min-width: 0; }
+.side { position: sticky; top: 76px; display: flex; flex-direction: column; height: calc(100dvh - 205px); min-height: 440px; min-width: 0; border: 1px solid var(--line-strong); border-radius: var(--r-panel); background: var(--panel); overflow: hidden; }
+.side > h2 { flex: none; margin: 0; padding: 12px 14px; border-bottom: 1px solid var(--line); font-size: var(--fs-md); font-weight: 600; }
+.views .narrowOnly { display: none; }
 .pathHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .pathHead strong { font-size: var(--fs-md); }
 .stage { display: grid; gap: 10px; scroll-margin-top: 76px; }
@@ -45,17 +49,37 @@
 .pillNew { border-color: var(--accent); color: var(--accent); }
 .other { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 4px 4px 4px 10px; border-left: 2px solid var(--line-strong); color: var(--muted); font-size: var(--fs-xs); }
 .other a { color: var(--text); }
+.tick { flex: none; width: 18px; height: 18px; margin: 2px 0 0; cursor: pointer; }
+.pick[data-watched] .thumb, .pick[data-watched] .play { opacity: 0.6; }
+.progress { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.progress progress { width: 180px; height: 8px; accent-color: var(--accent); }
+
+.checkpoint { border-style: dashed; }
+.questions { display: grid; gap: 16px; }
+.question { display: grid; gap: 8px; }
+.question label { display: grid; gap: 6px; font-size: var(--fs-sm); line-height: 1.5; }
+.question label > span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.verdict { padding: 8px 12px; border-left: 3px solid var(--line-strong); font-size: var(--fs-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.verdict[data-verdict="right"] { border-left-color: var(--green); }
+.verdict[data-verdict="partly"] { border-left-color: var(--amber); }
+.verdict[data-verdict="wrong"] { border-left-color: var(--red); }
 .missing { padding: 8px 10px; border-radius: var(--r-control); background: var(--row-hover); font-size: var(--fs-xs); line-height: 1.5; }
 
 .form { display: grid; gap: 14px; width: min(460px, 78vw); }
 .form p { margin: 0; }
 
 @media (max-width: 1000px) {
-  .layout[data-summary] { grid-template-columns: minmax(0, 1fr); }
+  .layout[data-summary], .study { grid-template-columns: minmax(0, 1fr); }
+  .views .narrowOnly { display: block; }
+  .side { position: static; display: none; height: calc(100dvh - 200px); }
+  .study[data-talking] .side { display: flex; }
+  .study[data-talking] .path { display: none; }
 }
 @media (max-width: 760px) {
   .page > header { margin-bottom: 10px; }
   .chat { height: calc(100dvh - 210px); min-height: 420px; }
   .thumb { width: 84px; }
-  .views button { flex: 1; }
+  .views button { flex: 1; padding: 4px 8px; }
+  .pick { flex-wrap: wrap; }
+  .pickText { flex-basis: 100%; }
 }

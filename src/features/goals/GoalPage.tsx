@@ -11,7 +11,8 @@ import { Messages } from "@/features/chats/Messages";
 import { ServerGate } from "@/features/experiments/ServerGate";
 import { checkModels, knownModels, type ModelStatus } from "@/features/study/study";
 import { ApiError } from "@/core/api";
-import { deleteGoal, errorText, getGoal, renameGoal, sayToGoal, startGoal, type Goal, type GoalSummary } from "./goals";
+import { buildPath, deleteGoal, errorText, getGoal, getPath, renameGoal, sayToGoal, startGoal, type Goal, type GoalSummary, type StudyPath } from "./goals";
+import { PathView } from "./PathView";
 import g from "./goals.module.css";
 
 const MODEL_KEY = "goals.model";
@@ -35,7 +36,7 @@ function pickModel(models: ModelStatus[], current: string, goalModel: string | u
   return (named ?? ok.find((m) => m.provider !== "openai") ?? ok[0])?.name ?? "";
 }
 
-function Summary({ summary }: { summary: GoalSummary }) {
+function Summary({ summary, hasPath, onBuild, starting, error }: { summary: GoalSummary; hasPath: boolean; onBuild: () => void; starting: boolean; error: string | null }) {
   return (
     <section className={g.summary} aria-label="What I understood">
       <h2>What I understood</h2>
@@ -47,18 +48,35 @@ function Summary({ summary }: { summary: GoalSummary }) {
           </div>
         ))}
       </dl>
-      <p className={g.hint}>Something wrong? Say so in the chat and it is corrected here. Building the study path from this is the next part of the app, and isn&apos;t ready yet.</p>
+      <p className={g.hint}>Something wrong? Say so in the chat and it is corrected here.</p>
+      {!hasPath && (
+        <>
+          <Button variant="primary" onClick={onBuild} disabled={starting}>
+            {starting ? "Starting…" : "Build my path"}
+          </Button>
+          <p className={g.hint}>It goes through all your playlists and searches YouTube for every topic, with the model picked in the chat. It takes a few minutes and changes no playlist.</p>
+        </>
+      )}
+      {error && (
+        <p className={g.hint} data-failed role="alert">
+          {error}
+        </p>
+      )}
     </section>
   );
 }
 
-// One goal: the conversation with a model that asks what you know and want, and beside it what the model understood.
+// One goal, in two views: the chat (a model asks what you know and want, and sums it up beside the chat) and the study path built from it.
 // id = "new" is an empty page: the goal is made on the server when the model answers your first message.
 export function GoalPage({ id }: { id: string }) {
   const router = useRouter();
   const { server } = useLedger();
   const isNew = id === "new";
   const [goal, setGoal] = useState<Goal | null>(null);
+  const [path, setPath] = useState<StudyPath | null>(null);
+  const [view, setView] = useState<"path" | "chat">("chat");
+  const [starting, setStarting] = useState(false);
+  const [buildError, setBuildError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<{ message: string; missing: boolean } | null>(null);
   const [waiting, setWaiting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +91,10 @@ export function GoalPage({ id }: { id: string }) {
   const load = useCallback(async () => {
     setLoadError(null);
     try {
-      setGoal(await getGoal(id));
+      const [nextGoal, nextPath] = await Promise.all([getGoal(id), getPath(id)]);
+      setGoal(nextGoal);
+      setPath(nextPath);
+      if (nextPath) setView("path");
     } catch (e) {
       setLoadError({ message: errorText(e, "The goal couldn't be loaded."), missing: e instanceof ApiError && (e.status === 404 || e.status === 422) });
     }
@@ -82,6 +103,29 @@ export function GoalPage({ id }: { id: string }) {
   useEffect(() => {
     if (!isNew && server === "ready") void load();
   }, [isNew, server, load]);
+
+  // While the path is being built, look every few seconds how far it is.
+  const building = path?.state === "building";
+  useEffect(() => {
+    if (!building) return;
+    const timer = setInterval(() => {
+      getPath(id).then(setPath, () => {}); // a missed look doesn't matter: the next one comes
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [building, id]);
+
+  async function build(again: boolean) {
+    setStarting(true);
+    setBuildError(null);
+    try {
+      setPath(await buildPath(id, model || goal!.card.model, again));
+      setView("path");
+    } catch (e) {
+      setBuildError(errorText(e, "The path couldn't be started."));
+    } finally {
+      setStarting(false);
+    }
+  }
 
   const check = useCallback(async (again: boolean) => {
     setChecking(true);
@@ -111,7 +155,10 @@ export function GoalPage({ id }: { id: string }) {
     setError(null);
     try {
       if (isNew) router.replace(`/playlists/goals/${(await startGoal(text, model)).card.id}`);
-      else setGoal(await sayToGoal(id, text, model));
+      else {
+        setGoal(await sayToGoal(id, text, model));
+        if (path) setPath(await getPath(id).catch(() => path)); // a changed goal marks the path as out of date
+      }
       return true;
     } catch (e) {
       setError(errorText(e, "The message couldn't be sent."));
@@ -159,7 +206,7 @@ export function GoalPage({ id }: { id: string }) {
     body = <GearSpinner label="Loading the goal…" />;
   } else {
     body = (
-      <div className={g.layout} data-summary={summary ? true : undefined}>
+      <div className={g.layout} data-summary={summary ? true : undefined} hidden={view === "path" && path !== null}>
         <div className={g.chat}>
           <Messages
             lines={[...(goal?.messages ?? []), ...(waiting ? [{ role: "user" as const, text: waiting }] : [])]}
@@ -190,7 +237,7 @@ export function GoalPage({ id }: { id: string }) {
             onRecheck={() => void check(true)}
           />
         </div>
-        {summary && <Summary summary={summary} />}
+        {summary && <Summary summary={summary} hasPath={path !== null} onBuild={() => void build(false)} starting={starting} error={path ? null : buildError} />}
       </div>
     );
   }
@@ -213,7 +260,29 @@ export function GoalPage({ id }: { id: string }) {
           )
         }
       />
-      <ServerGate>{body}</ServerGate>
+      <ServerGate>
+        {path && !loadError && (
+          <div className={g.views} role="group" aria-label="View">
+            <button type="button" aria-pressed={view === "path"} onClick={() => setView("path")}>
+              Study path
+            </button>
+            <button type="button" aria-pressed={view === "chat"} onClick={() => setView("chat")}>
+              Chat and summary
+            </button>
+          </div>
+        )}
+        {path && !loadError && view === "path" && (
+          <>
+            {buildError && (
+              <p className={g.hint} data-failed role="alert">
+                {buildError}
+              </p>
+            )}
+            <PathView goalId={id} path={path} onPath={setPath} onBuild={(again) => void build(again)} starting={starting} />
+          </>
+        )}
+        {body}
+      </ServerGate>
       <Dialog open={renaming !== null} onClose={() => !busy && setRenaming(null)} title="Rename this goal">
         <form
           className={g.form}

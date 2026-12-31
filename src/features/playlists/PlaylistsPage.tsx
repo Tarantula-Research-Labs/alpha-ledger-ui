@@ -65,6 +65,8 @@ function Row({ card, onPin, pinning }: { card: PlaylistCard; onPin: () => void; 
   );
 }
 
+const PATH_STATE = { building: "Building the path…", ready: "Study path ready", stopped: "Path not finished" };
+
 function GoalRow({ goal }: { goal: GoalCard }) {
   return (
     <li className={pl.row}>
@@ -72,7 +74,7 @@ function GoalRow({ goal }: { goal: GoalCard }) {
         <span className={pl.vtext}>
           <strong className={pl.cardTitle}>{goal.title}</strong>
           <span className={pl.cardMeta}>
-            {goal.state === "ready" ? "Goal understood" : "Questions to answer"} · {formatDateTime(goal.updatedAt)}
+            {goal.path ? PATH_STATE[goal.path] : goal.state === "ready" ? "Ready to build" : "Questions to answer"} · {formatDateTime(goal.updatedAt)}
           </span>
         </span>
       </Link>

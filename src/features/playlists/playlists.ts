@@ -182,6 +182,126 @@ export async function removeVideo(id: string, videoId: string): Promise<Playlist
   return remember(toPlaylist(await apiRequest<ServerPlaylist>(`/playlists/${encodeURIComponent(id)}/videos/${encodeURIComponent(videoId)}`, { method: "DELETE" })));
 }
 
+/* ---------- Moving videos, and the history ---------- */
+
+/** Where videos go: one of your own playlists, or a new one with this name. */
+export type Destination = { toId: string } | { newTitle: string };
+
+/** One move or merge, as a line in the history. */
+export interface PlaylistAction {
+  id: string;
+  kind: "move" | "merge";
+  createdAt: string;
+  videos: number;
+  /** How many of its videos were put back. */
+  undone: number;
+  from: string[];
+  to: string[];
+  /** False when the server stopped halfway: a video can then be in both playlists. */
+  finished: boolean;
+}
+
+/** One video of a move or merge. */
+export interface MovedVideo {
+  n: number;
+  videoId: string;
+  title: string;
+  channel: string;
+  url: string;
+  fromTitle: string;
+  position: number;
+  toTitle: string;
+  undoneAt: string | null;
+}
+
+interface ServerAction {
+  id: string;
+  kind: "move" | "merge";
+  created_at: string;
+  videos: number;
+  undone: number;
+  from: string[];
+  to: string[];
+  finished: boolean;
+}
+
+interface ServerMoved {
+  n: number;
+  video_id: string;
+  title: string;
+  channel: string;
+  url: string;
+  from_title: string;
+  position: number;
+  to_title: string;
+  undone_at: string | null;
+}
+
+const toAction = (a: ServerAction): PlaylistAction => ({
+  id: a.id,
+  kind: a.kind,
+  createdAt: a.created_at,
+  videos: a.videos,
+  undone: a.undone,
+  from: a.from,
+  to: a.to,
+  finished: a.finished,
+});
+
+const toMoved = (e: ServerMoved): MovedVideo => ({
+  n: e.n,
+  videoId: e.video_id,
+  title: e.title,
+  channel: e.channel,
+  url: e.url,
+  fromTitle: e.from_title,
+  position: e.position,
+  toTitle: e.to_title,
+  undoneAt: e.undone_at,
+});
+
+const destinationBody = (to: Destination) => ("toId" in to ? { to_id: to.toId } : { new_title: to.newTitle });
+
+type ServerMove = { action: ServerAction; to_id: string; playlists: ServerCard[] };
+
+function moved(r: ServerMove): { action: PlaylistAction; toId: string; cards: PlaylistCard[] } {
+  return { action: toAction(r.action), toId: r.to_id, cards: r.playlists.map(rememberCard) };
+}
+
+/** Move videos out of a playlist, to the end of one of your own (or a new one). */
+export async function moveVideos(fromId: string, videoIds: string[], to: Destination) {
+  return moved(await apiRequest<ServerMove>("/playlists/move", { method: "POST", body: JSON.stringify({ from_id: fromId, video_ids: videoIds, ...destinationBody(to) }) }));
+}
+
+/** Move every video of these playlists into one of your own (or a new one), in this order. */
+export async function mergePlaylists(fromIds: string[], to: Destination) {
+  return moved(await apiRequest<ServerMove>("/playlists/merge", { method: "POST", body: JSON.stringify({ from_ids: fromIds, ...destinationBody(to) }) }));
+}
+
+/** Every move and merge, newest first. */
+export async function listActions(): Promise<PlaylistAction[]> {
+  return (await apiRequest<{ actions: ServerAction[] }>("/playlists/history")).actions.map(toAction);
+}
+
+/** The videos of one move or merge. */
+export async function getMoved(actionId: string): Promise<MovedVideo[]> {
+  return (await apiRequest<{ entries: ServerMoved[] }>(`/playlists/history/${encodeURIComponent(actionId)}`)).entries.map(toMoved);
+}
+
+/** Put videos back where they were: all of them, or one. `gone` = how many had already left the playlist they were moved to. */
+export async function undoAction(actionId: string, only?: number): Promise<{ action: PlaylistAction; videos: MovedVideo[]; putBack: number; gone: number }> {
+  const r = await apiRequest<ServerAction & { entries: ServerMoved[]; put_back: number; gone: number; playlists: ServerCard[]; hidden: string[] }>(
+    `/playlists/history/${encodeURIComponent(actionId)}/undo`,
+    { method: "POST", body: JSON.stringify(only === undefined ? {} : { entries: [only] }) },
+  );
+  for (const c of r.playlists) hidden.delete(rememberCard(c).id);
+  for (const id of r.hidden) {
+    fresh.delete(id);
+    hidden.add(id);
+  }
+  return { action: toAction(r), videos: r.entries.map(toMoved), putBack: r.put_back, gone: r.gone };
+}
+
 /** The playlists the server shows, pinned first, then newest first. Loads once the server answers. */
 export function usePlaylists() {
   const { server } = useLedger();

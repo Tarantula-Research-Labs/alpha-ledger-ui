@@ -5,14 +5,15 @@ import { useEffect, useRef, useState } from "react";
 import { Button, ButtonLink, Dialog, EmptyState, PageHeader } from "@/core/ui";
 import { GearSpinner } from "@/core/ui/GearSpinner";
 import { ServerGate } from "@/features/experiments/ServerGate";
-import { TextDialog } from "./PlaylistDialogs";
+import { DestinationDialog, TextDialog } from "./PlaylistDialogs";
 import { Player } from "./Player";
-import { addVideo, clock, errorText, pinPlaylist, refreshPlaylist, removePlaylist, removeVideo, renamePlaylist, totalLength, usePlaylist, videoCount, watchUrl } from "./playlists";
+import { addVideo, clock, errorText, moveVideos, pinPlaylist, refreshPlaylist, removePlaylist, removeVideo, renamePlaylist, totalLength, usePlaylist, videoCount, watchUrl } from "./playlists";
 import pl from "./playlists.module.css";
 
 // One playlist: the player and the video that is open on one side, the list of videos on the other.
 // The open video is in the address bar (?v=), so a refresh keeps your place. When a video ends, the next one starts.
 // Any playlist can be pinned and renamed. A YouTube playlist can be refreshed; one of your own can have videos added and taken out.
+// Select picks videos to move into one of your own playlists (History can undo it).
 export function PlaylistView({ id }: { id: string }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -24,6 +25,8 @@ export function PlaylistView({ id }: { id: string }) {
   const [renaming, setRenaming] = useState(false);
   const [pinning, setPinning] = useState(false);
   const [addingVideo, setAddingVideo] = useState(false);
+  const [selected, setSelected] = useState<Set<string> | null>(null); // the ticked videos; null when you aren't selecting
+  const [moving, setMoving] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removeBusy, setRemoveBusy] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
@@ -99,6 +102,14 @@ export function PlaylistView({ id }: { id: string }) {
     } catch (e) {
       setNote({ text: errorText(e, "Couldn't remove the video."), failed: true });
     }
+  }
+
+  function tick(videoId: string) {
+    setSelected((s) => {
+      const next = new Set(s);
+      if (!next.delete(videoId)) next.add(videoId);
+      return next;
+    });
   }
 
   async function confirmRemove() {
@@ -182,7 +193,7 @@ export function PlaylistView({ id }: { id: string }) {
             title="No videos in this playlist"
             action={mine ? <Button variant="primary" onClick={() => setAddingVideo(true)}>Add a video</Button> : undefined}
           >
-            <p>{mine ? "Paste the link of a YouTube video to add it." : "YouTube returned no playable videos. Refresh if the playlist has changed."}</p>
+            <p>{mine ? "Paste the link of a YouTube video to add it." : "YouTube returned none, or you moved them all out. Refresh looks for new ones."}</p>
           </EmptyState>
         ) : (
           <div className={pl.view}>
@@ -208,13 +219,43 @@ export function PlaylistView({ id }: { id: string }) {
             </div>
             <aside className={pl.listPane} aria-label="Videos">
               <div className={pl.listHead}>
-                {videoCount(videos.length)} · {totalLength(playlist.totalSeconds)}
+                {selected ? (
+                  <>
+                    <label className={pl.all}>
+                      <input
+                        type="checkbox"
+                        checked={selected.size === videos.length}
+                        onChange={(e) => setSelected(new Set(e.target.checked ? videos.map((v) => v.videoId) : []))}
+                      />
+                      {selected.size} selected
+                    </label>
+                    <Button variant="primary" onClick={() => setMoving(true)} disabled={selected.size === 0}>
+                      Move to…
+                    </Button>
+                    <Button variant="quiet" onClick={() => setSelected(null)}>
+                      Cancel
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      {videoCount(videos.length)} · {totalLength(playlist.totalSeconds)}
+                    </span>
+                    <Button onClick={() => setSelected(new Set())}>Select</Button>
+                  </>
+                )}
               </div>
               <ol className={pl.videoList} ref={list}>
                 {videos.map((v, i) => (
                   <li key={v.videoId} className={pl.videoItem}>
-                    <button type="button" className={pl.videoRow} aria-current={v.videoId === current.videoId ? "true" : undefined} onClick={() => pick(v.videoId)}>
-                      <span className={pl.num}>{i + 1}</span>
+                    <button
+                      type="button"
+                      className={pl.videoRow}
+                      aria-current={v.videoId === current.videoId ? "true" : undefined}
+                      aria-pressed={selected ? selected.has(v.videoId) : undefined}
+                      onClick={() => (selected ? tick(v.videoId) : pick(v.videoId))}
+                    >
+                      <span className={pl.num}>{selected ? <input type="checkbox" checked={selected.has(v.videoId)} readOnly tabIndex={-1} aria-hidden="true" /> : i + 1}</span>
                       <span className={pl.vthumb}>
                         {v.thumbnail && <img src={v.thumbnail} alt="" loading="lazy" />}
                         <span className={pl.len}>{clock(v.durationSeconds)}</span>
@@ -227,7 +268,7 @@ export function PlaylistView({ id }: { id: string }) {
                         </span>
                       </span>
                     </button>
-                    {mine && (
+                    {mine && !selected && (
                       <button type="button" className={pl.vremove} aria-label={`Take “${v.title}” out of this playlist`} title="Take out of this playlist" onClick={() => void takeOut(v.videoId)}>
                         ×
                       </button>
@@ -262,6 +303,24 @@ export function PlaylistView({ id }: { id: string }) {
         onSubmit={async (title) => {
           const card = await renamePlaylist(id, title);
           set((p) => p && { ...p, ...card });
+        }}
+      />
+      <DestinationDialog
+        open={moving}
+        onClose={() => setMoving(false)}
+        title={`Move ${videoCount(selected?.size ?? 0)}`}
+        hint={mine ? "They go to the end of that playlist. History can put them back." : "They go to the end of that playlist and stay out of this one after a Refresh. History can put them back."}
+        except={id}
+        submit="Move"
+        busyText="Moving…"
+        onSubmit={async (to) => {
+          const out = selected ?? new Set<string>();
+          const r = await moveVideos(id, [...out], to);
+          const card = r.cards.find((c) => c.id === id);
+          if (current && out.has(current.videoId)) setAutoplay(false); // the open video left: the next one waits for Play
+          set((p) => p && { ...p, ...card, videos: p.videos.filter((v) => !out.has(v.videoId)) });
+          setSelected(null);
+          setNote({ text: `${videoCount(r.action.videos)} moved to “${r.action.to[0]}”`, failed: false });
         }}
       />
       <Dialog open={removing} onClose={() => !removeBusy && setRemoving(false)} title="Remove this playlist?">

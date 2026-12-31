@@ -169,7 +169,7 @@ export function HistoryPage() {
           <GearSpinner label="Loading the history…" />
         ) : actions.length === 0 ? (
           <EmptyState title="Nothing moved yet" action={<ButtonLink href="/playlists">All playlists</ButtonLink>}>
-            <p>Open a playlist and use Select to move videos, or use Merge or Sort with AI on the Playlists page. Each move is listed here.</p>
+            <p>Open a playlist and use Select to move videos. Each move is listed here.</p>
           </EmptyState>
         ) : (
           <ul className={pl.history}>

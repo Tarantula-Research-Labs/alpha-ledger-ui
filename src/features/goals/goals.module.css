@@ -1,0 +1,29 @@
+/* One goal: the conversation, and beside it what the model understood (below it on small screens). */
+
+.page { display: flex; flex-direction: column; min-width: 0; }
+.page > header { flex: none; margin-bottom: 14px; }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.hint { margin: 0; color: var(--muted); font-size: var(--fs-xs); line-height: 1.5; }
+
+.layout { display: grid; grid-template-columns: minmax(0, 900px); gap: 14px; align-items: start; }
+.layout[data-summary] { grid-template-columns: minmax(0, 1fr) clamp(300px, 28vw, 420px); }
+.chat { display: flex; flex-direction: column; height: calc(100dvh - 160px); min-height: 460px; min-width: 0; border: 1px solid var(--line-strong); border-radius: var(--r-panel); background: var(--panel); overflow: hidden; }
+.empty { padding: 20px 14px; font-size: var(--fs-sm); line-height: 1.55; }
+.empty p { margin: 0 0 8px; }
+
+.summary { display: grid; gap: 12px; padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: var(--r-panel); background: var(--panel); }
+.summary h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+.summary dl { display: grid; gap: 10px; margin: 0; }
+.summary dt { color: var(--muted); font-size: var(--fs-xs); }
+.summary dd { margin: 0; font-size: var(--fs-sm); line-height: 1.5; overflow-wrap: anywhere; }
+
+.form { display: grid; gap: 14px; width: min(460px, 78vw); }
+.form p { margin: 0; }
+
+@media (max-width: 1000px) {
+  .layout[data-summary] { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .page > header { margin-bottom: 10px; }
+  .chat { height: calc(100dvh - 210px); min-height: 420px; }
+}

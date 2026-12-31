@@ -309,11 +309,6 @@ export async function moveVideos(fromId: string, videoIds: string[], to: Destina
   return moved(await apiRequest<ServerMove>("/playlists/move", { method: "POST", body: JSON.stringify({ from_id: fromId, video_ids: videoIds, ...destinationBody(to) }) }));
 }
 
-/** Move every video of these playlists into one of your own (or a new one), in this order. */
-export async function mergePlaylists(fromIds: string[], to: Destination) {
-  return moved(await apiRequest<ServerMove>("/playlists/merge", { method: "POST", body: JSON.stringify({ from_ids: fromIds, ...destinationBody(to) }) }));
-}
-
 /** A video in a sort plan. `n` is its number in the plan; `from` lists every chosen playlist it is in (it leaves all of them). */
 export interface SortVideo {
   n: number;

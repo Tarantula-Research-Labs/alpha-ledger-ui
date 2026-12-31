@@ -90,7 +90,7 @@ interface DestinationProps {
 
 const NEW = "";
 
-// Where videos go: one of your own playlists, or a new one. Used by Move to… and by Merge.
+// Where videos go: one of your own playlists, or a new one. Used by Move to….
 export function DestinationDialog({ open, onClose, title, hint, except, submit, busyText, onSubmit }: DestinationProps) {
   const [mine, setMine] = useState<PlaylistCard[] | null>(null);
   const [picked, setPicked] = useState(NEW);

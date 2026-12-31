@@ -7,12 +7,12 @@ import { GearSpinner } from "@/core/ui/GearSpinner";
 import { ServerGate } from "@/features/experiments/ServerGate";
 import { TextDialog } from "./PlaylistDialogs";
 import { Player } from "./Player";
-import { addVideo, clock, errorText, refreshPlaylist, removePlaylist, removeVideo, renamePlaylist, totalLength, usePlaylist, videoCount, watchUrl } from "./playlists";
+import { addVideo, clock, errorText, pinPlaylist, refreshPlaylist, removePlaylist, removeVideo, renamePlaylist, totalLength, usePlaylist, videoCount, watchUrl } from "./playlists";
 import pl from "./playlists.module.css";
 
 // One playlist: the player and the video that is open on one side, the list of videos on the other.
 // The open video is in the address bar (?v=), so a refresh keeps your place. When a video ends, the next one starts.
-// A YouTube playlist can be refreshed; one of your own can be renamed and have videos added and taken out.
+// Any playlist can be pinned and renamed. A YouTube playlist can be refreshed; one of your own can have videos added and taken out.
 export function PlaylistView({ id }: { id: string }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -22,6 +22,7 @@ export function PlaylistView({ id }: { id: string }) {
   const [refreshing, setRefreshing] = useState(false);
   const [note, setNote] = useState<{ text: string; failed: boolean } | null>(null);
   const [renaming, setRenaming] = useState(false);
+  const [pinning, setPinning] = useState(false);
   const [addingVideo, setAddingVideo] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removeBusy, setRemoveBusy] = useState(false);
@@ -79,6 +80,19 @@ export function PlaylistView({ id }: { id: string }) {
     }
   }
 
+  async function togglePin() {
+    if (!playlist) return;
+    setPinning(true);
+    try {
+      const card = await pinPlaylist(id, playlist.pinnedAt === null);
+      set((p) => p && { ...p, ...card });
+    } catch (e) {
+      setNote({ text: errorText(e, "Couldn't save the pin."), failed: true });
+    } finally {
+      setPinning(false);
+    }
+  }
+
   async function takeOut(videoId: string) {
     try {
       set(await removeVideo(id, videoId));
@@ -130,17 +144,18 @@ export function PlaylistView({ id }: { id: string }) {
         </span>
       )}
       {mine ? (
-        <>
-          <Button variant="primary" onClick={() => setAddingVideo(true)}>
-            Add video
-          </Button>
-          <Button onClick={() => setRenaming(true)}>Rename</Button>
-        </>
+        <Button variant="primary" onClick={() => setAddingVideo(true)}>
+          Add video
+        </Button>
       ) : (
         <Button variant="primary" onClick={() => void refresh()} disabled={refreshing}>
           {refreshing ? "Refreshing…" : "Refresh"}
         </Button>
       )}
+      <Button onClick={() => void togglePin()} disabled={pinning}>
+        {playlist.pinnedAt ? "Unpin" : "Pin"}
+      </Button>
+      <Button onClick={() => setRenaming(true)}>Rename</Button>
       <Button
         variant="quiet"
         onClick={() => {
@@ -241,11 +256,12 @@ export function PlaylistView({ id }: { id: string }) {
         title="Rename playlist"
         label="Name"
         initial={playlist.title}
+        hint={mine ? undefined : `Refresh keeps your name. On YouTube it is “${playlist.youtubeTitle ?? playlist.title}”.`}
         submit="Save"
         busyText="Saving…"
         onSubmit={async (title) => {
-          await renamePlaylist(id, title);
-          set({ ...playlist, title });
+          const card = await renamePlaylist(id, title);
+          set((p) => p && { ...p, ...card });
         }}
       />
       <Dialog open={removing} onClose={() => !removeBusy && setRemoving(false)} title="Remove this playlist?">

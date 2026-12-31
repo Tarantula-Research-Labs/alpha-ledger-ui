@@ -4,45 +4,78 @@ import Link from "next/link";
 import { useState } from "react";
 import { Button, EmptyState, PageHeader } from "@/core/ui";
 import { GearSpinner } from "@/core/ui/GearSpinner";
-import { PlaylistsIcon } from "@/core/ui/icons";
+import { PinIcon, PlaylistsIcon } from "@/core/ui/icons";
 import { ServerGate } from "@/features/experiments/ServerGate";
 import { TextDialog } from "./PlaylistDialogs";
-import { createPlaylist, importPlaylist, totalLength, usePlaylists, videoCount, type PlaylistCard } from "./playlists";
+import { createPlaylist, errorText, importPlaylist, pinPlaylist, totalLength, usePlaylists, videoCount, type PlaylistCard } from "./playlists";
 import pl from "./playlists.module.css";
 
-function Card({ card }: { card: PlaylistCard }) {
+function Card({ card, onPin, pinning }: { card: PlaylistCard; onPin: () => void; pinning: boolean }) {
+  const pinned = card.pinnedAt !== null;
   return (
-    <Link href={`/playlists/${encodeURIComponent(card.id)}`} className={pl.card}>
-      <div className={pl.thumb}>
-        {card.thumbnail ? (
-          <img src={card.thumbnail} alt="" loading="lazy" />
-        ) : (
-          <span className={pl.thumbEmpty}>
-            <PlaylistsIcon />
+    <div className={pl.cardWrap}>
+      <Link href={`/playlists/${encodeURIComponent(card.id)}`} className={pl.card}>
+        <div className={pl.thumb}>
+          {card.thumbnail ? (
+            <img src={card.thumbnail} alt="" loading="lazy" />
+          ) : (
+            <span className={pl.thumbEmpty}>
+              <PlaylistsIcon />
+            </span>
+          )}
+          {card.kind === "mine" && <span className={pl.tag}>Mine</span>}
+        </div>
+        <div className={pl.cardBody}>
+          <strong className={pl.cardTitle}>{card.title}</strong>
+          <span className={pl.cardMeta}>{card.kind === "youtube" ? card.channel : "Your playlist"}</span>
+          <span className={pl.cardMeta}>
+            {videoCount(card.videoCount)}
+            {card.videoCount > 0 && ` · ${totalLength(card.totalSeconds)}`}
           </span>
-        )}
-        {card.kind === "mine" && <span className={pl.tag}>Mine</span>}
-      </div>
-      <div className={pl.cardBody}>
-        <strong className={pl.cardTitle}>{card.title}</strong>
-        <span className={pl.cardMeta}>{card.kind === "youtube" ? card.channel : "Your playlist"}</span>
-        <span className={pl.cardMeta}>
-          {videoCount(card.videoCount)}
-          {card.videoCount > 0 && ` · ${totalLength(card.totalSeconds)}`}
-        </span>
-      </div>
-    </Link>
+        </div>
+      </Link>
+      <button
+        type="button"
+        className={pl.pin}
+        aria-pressed={pinned}
+        aria-label={`Pin “${card.title}”`}
+        title={pinned ? "Unpin" : "Pin to the top"}
+        onClick={onPin}
+        disabled={pinning}
+      >
+        <PinIcon filled={pinned} />
+      </button>
+    </div>
   );
 }
 
 // Every playlist as a card; click one to open its videos. Add a YouTube playlist by link, or make your own.
 export function PlaylistsPage() {
-  const { cards, loading, error, reload, added } = usePlaylists();
+  const { cards, loading, error, reload, added, changed } = usePlaylists();
   const [adding, setAdding] = useState(false);
   const [making, setMaking] = useState(false);
+  const [pinning, setPinning] = useState<string | null>(null); // the playlist whose pin is being saved
+  const [pinError, setPinError] = useState<string | null>(null);
+
+  async function togglePin(card: PlaylistCard) {
+    setPinning(card.id);
+    setPinError(null);
+    try {
+      changed(await pinPlaylist(card.id, card.pinnedAt === null));
+    } catch (e) {
+      setPinError(errorText(e, "Couldn't save the pin. Try again."));
+    } finally {
+      setPinning(null);
+    }
+  }
 
   const actions = (
     <div className={pl.actions}>
+      {pinError && (
+        <span className={pl.note} data-failed role="alert">
+          {pinError}
+        </span>
+      )}
       <Button variant="primary" onClick={() => setAdding(true)}>
         Add playlist
       </Button>
@@ -78,7 +111,7 @@ export function PlaylistsPage() {
           <ul className={pl.grid}>
             {(cards ?? []).map((c) => (
               <li key={c.id}>
-                <Card card={c} />
+                <Card card={c} onPin={() => void togglePin(c)} pinning={pinning === c.id} />
               </li>
             ))}
           </ul>

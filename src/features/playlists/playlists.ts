@@ -19,6 +19,10 @@ export interface PlaylistCard {
   totalSeconds: number;
   createdAt: string;
   refreshedAt: string | null;
+  /** When it was pinned to the top of the list; null when it isn't pinned. */
+  pinnedAt: string | null;
+  /** YouTube's own name, only when you renamed a YouTube playlist. */
+  youtubeTitle: string | null;
 }
 
 export interface PlaylistVideo {
@@ -45,6 +49,9 @@ interface ServerCard {
   total_seconds: number;
   created_at: string;
   refreshed_at: string | null;
+  /** Missing on an older server. */
+  pinned_at?: string | null;
+  youtube_title?: string | null;
 }
 
 interface ServerVideo {
@@ -68,6 +75,8 @@ const toCard = (c: ServerCard): PlaylistCard => ({
   totalSeconds: c.total_seconds,
   createdAt: c.created_at,
   refreshedAt: c.refreshed_at,
+  pinnedAt: c.pinned_at ?? null,
+  youtubeTitle: c.youtube_title ?? null,
 });
 
 const toPlaylist = (p: ServerPlaylist): Playlist => ({
@@ -98,6 +107,8 @@ export const cardOf = (p: Playlist): PlaylistCard => ({
   totalSeconds: p.totalSeconds,
   createdAt: p.createdAt,
   refreshedAt: p.refreshedAt,
+  pinnedAt: p.pinnedAt,
+  youtubeTitle: p.youtubeTitle,
 });
 
 const remember = (p: Playlist): Playlist => {
@@ -106,12 +117,16 @@ const remember = (p: Playlist): Playlist => {
   return p;
 };
 
+/** Pinned playlists first (the last pinned on top), then newest first. */
+const inOrder = (cards: PlaylistCard[]): PlaylistCard[] =>
+  [...cards].sort((a, b) => (b.pinnedAt ?? "").localeCompare(a.pinnedAt ?? "") || b.createdAt.localeCompare(a.createdAt));
+
 export async function listPlaylists(): Promise<PlaylistCard[]> {
   const r = await apiRequest<{ playlists: ServerCard[] }>("/playlists");
   const cards = new Map(r.playlists.map((c) => [c.id, toCard(c)]));
   for (const [id, card] of fresh) cards.set(id, card);
   for (const id of hidden) cards.delete(id);
-  return [...cards.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return inOrder([...cards.values()]);
 }
 
 /** Add a YouTube playlist from its link. Name, channel, thumbnail and videos come from YouTube. */
@@ -134,10 +149,20 @@ export async function refreshPlaylist(id: string): Promise<{ playlist: Playlist;
   return { playlist: remember(toPlaylist(r)), added: r.new, removed: r.removed };
 }
 
-/** Rename one of your own playlists. */
-export async function renamePlaylist(id: string, title: string): Promise<void> {
-  const r = await apiRequest<ServerCard>(`/playlists/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ title }) });
-  fresh.set(id, toCard(r));
+const rememberCard = (c: ServerCard): PlaylistCard => {
+  const card = toCard(c);
+  fresh.set(card.id, card);
+  return card;
+};
+
+/** Rename a playlist. A YouTube playlist keeps your name when it is refreshed. */
+export async function renamePlaylist(id: string, title: string): Promise<PlaylistCard> {
+  return rememberCard(await apiRequest<ServerCard>(`/playlists/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ title }) }));
+}
+
+/** Pin a playlist to the top of the list, or unpin it. */
+export async function pinPlaylist(id: string, pinned: boolean): Promise<PlaylistCard> {
+  return rememberCard(await apiRequest<ServerCard>(`/playlists/${encodeURIComponent(id)}/pin`, { method: "PUT", body: JSON.stringify({ pinned }) }));
 }
 
 /** Hide a playlist. Its video list stays in storage, and adding the same YouTube link again brings it back. */
@@ -157,7 +182,7 @@ export async function removeVideo(id: string, videoId: string): Promise<Playlist
   return remember(toPlaylist(await apiRequest<ServerPlaylist>(`/playlists/${encodeURIComponent(id)}/videos/${encodeURIComponent(videoId)}`, { method: "DELETE" })));
 }
 
-/** The playlists the server shows, newest first. Loads once the server answers. */
+/** The playlists the server shows, pinned first, then newest first. Loads once the server answers. */
 export function usePlaylists() {
   const { server } = useLedger();
   const [cards, setCards] = useState<PlaylistCard[] | null>(null);
@@ -181,10 +206,15 @@ export function usePlaylists() {
 
   /** A playlist was just added: show it at once (the server's list can lag a moment). */
   const added = useCallback((p: Playlist) => {
-    setCards((c) => [cardOf(p), ...(c ?? []).filter((x) => x.id !== p.id)]);
+    setCards((c) => inOrder([cardOf(p), ...(c ?? []).filter((x) => x.id !== p.id)]));
   }, []);
 
-  return { cards, loading, error, reload, added };
+  /** A card was pinned or unpinned: show it in its new place. */
+  const changed = useCallback((card: PlaylistCard) => {
+    setCards((c) => c && inOrder(c.map((x) => (x.id === card.id ? card : x))));
+  }, []);
+
+  return { cards, loading, error, reload, added, changed };
 }
 
 /** One playlist with its videos. Loads once the server answers; `set` replaces it after a change. */

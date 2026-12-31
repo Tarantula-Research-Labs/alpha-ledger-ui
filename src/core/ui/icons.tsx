@@ -62,6 +62,13 @@ export const PlaylistsIcon = () => (
   </svg>
 );
 
+export const PinIcon = ({ filled = false }: { filled?: boolean }) => (
+  <svg {...base} fill={filled ? "currentColor" : "none"}>
+    <path d="M9 3h6l-1 6 4 4v2H6v-2l4-4z" />
+    <path d="M12 15v6" />
+  </svg>
+);
+
 export const SignOutIcon = () => (
   <svg {...base}>
     <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10" />

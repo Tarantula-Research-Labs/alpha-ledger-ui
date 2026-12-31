@@ -78,6 +78,14 @@
 .movedRow:last-child { border-bottom: 0; padding-bottom: 0; }
 .movedRow a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 
+/* ---------- Sort with AI ---------- */
+.sortList { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px 20px; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.action > .all { font-size: var(--fs-sm); }
+.modelLine { display: flex; gap: 8px; }
+.modelLine select { flex: 1; min-width: 0; }
+.planBar { position: sticky; top: 64px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border: 1px solid var(--line-strong); border-radius: var(--r-panel); background: var(--panel-head); }
+.placePick { flex: none; width: 210px; max-width: 45%; }
+
 /* ---------- Dialogs ---------- */
 .form { display: grid; gap: 14px; width: min(460px, 78vw); }
 .field { display: grid; gap: 4px; font-size: var(--fs-sm); }
@@ -96,4 +104,5 @@
   .page > header { margin-bottom: 10px; }
   .actions { justify-content: flex-start; }
   .vthumb { width: 100px; }
+  .planBar { position: static; }
 }

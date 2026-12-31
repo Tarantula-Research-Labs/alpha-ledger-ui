@@ -74,7 +74,7 @@ function Card({ card, onPin, pinning }: { card: PlaylistCard; onPin: () => void;
 }
 
 // Every playlist as a card; click one to open its videos. Add a YouTube playlist by link, or make your own. Merge moves the videos
-// of several playlists into one of your own; History lists every move and merge, and can undo them.
+// of several playlists into one of your own; Sort asks a model to group videos by topic; History lists all of that, and can undo it.
 export function PlaylistsPage() {
   const { cards, loading, error, reload, added, changed } = usePlaylists();
   const [adding, setAdding] = useState(false);
@@ -129,6 +129,7 @@ export function PlaylistsPage() {
           Merge
         </Button>
       )}
+      {cards && cards.length > 0 && <ButtonLink href="/playlists/sort">Sort with AI</ButtonLink>}
       <ButtonLink href="/playlists/history">History</ButtonLink>
     </div>
   );

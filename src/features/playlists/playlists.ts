@@ -187,10 +187,12 @@ export async function removeVideo(id: string, videoId: string): Promise<Playlist
 /** Where videos go: one of your own playlists, or a new one with this name. */
 export type Destination = { toId: string } | { newTitle: string };
 
-/** One move or merge, as a line in the history. */
+/** One move, merge or sort, as a line in the history. */
 export interface PlaylistAction {
   id: string;
-  kind: "move" | "merge";
+  kind: "move" | "merge" | "sort";
+  /** The model that suggested a sort. */
+  model: string | null;
   createdAt: string;
   videos: number;
   /** How many of its videos were put back. */
@@ -201,7 +203,7 @@ export interface PlaylistAction {
   finished: boolean;
 }
 
-/** One video of a move or merge. */
+/** One video of a move, merge or sort. */
 export interface MovedVideo {
   n: number;
   videoId: string;
@@ -216,7 +218,9 @@ export interface MovedVideo {
 
 interface ServerAction {
   id: string;
-  kind: "move" | "merge";
+  kind: "move" | "merge" | "sort";
+  /** Missing on an older server. */
+  model?: string | null;
   created_at: string;
   videos: number;
   undone: number;
@@ -240,6 +244,7 @@ interface ServerMoved {
 const toAction = (a: ServerAction): PlaylistAction => ({
   id: a.id,
   kind: a.kind,
+  model: a.model ?? null,
   createdAt: a.created_at,
   videos: a.videos,
   undone: a.undone,
@@ -262,10 +267,10 @@ const toMoved = (e: ServerMoved): MovedVideo => ({
 
 const destinationBody = (to: Destination) => ("toId" in to ? { to_id: to.toId } : { new_title: to.newTitle });
 
-type ServerMove = { action: ServerAction; to_id: string; playlists: ServerCard[] };
+type ServerMove = { action: ServerAction; playlists: ServerCard[] };
 
-function moved(r: ServerMove): { action: PlaylistAction; toId: string; cards: PlaylistCard[] } {
-  return { action: toAction(r.action), toId: r.to_id, cards: r.playlists.map(rememberCard) };
+function moved(r: ServerMove): { action: PlaylistAction; cards: PlaylistCard[] } {
+  return { action: toAction(r.action), cards: r.playlists.map(rememberCard) };
 }
 
 /** Move videos out of a playlist, to the end of one of your own (or a new one). */
@@ -278,12 +283,56 @@ export async function mergePlaylists(fromIds: string[], to: Destination) {
   return moved(await apiRequest<ServerMove>("/playlists/merge", { method: "POST", body: JSON.stringify({ from_ids: fromIds, ...destinationBody(to) }) }));
 }
 
-/** Every move and merge, newest first. */
+/** A video in a sort plan. `n` is its number in the plan; `from` lists every chosen playlist it is in (it leaves all of them). */
+export interface SortVideo {
+  n: number;
+  videoId: string;
+  title: string;
+  channel: string;
+  durationSeconds: number;
+  from: { id: string; title: string }[];
+}
+
+/** What a model suggests. Nothing has moved yet. */
+export interface SortPlan {
+  model: string;
+  videos: SortVideo[];
+  /** toId = one of your own playlists that already exists; null = a new one. videos = the videos' numbers. */
+  groups: { title: string; toId: string | null; videos: number[] }[];
+}
+
+/** Videos one sort can take (the server has the same limit). */
+export const MAX_SORT = 300;
+
+/** Ask a model how to sort these playlists. */
+export async function planSort(playlistIds: string[], model: string, instruction: string, useMine: boolean): Promise<SortPlan> {
+  const r = await apiRequest<{
+    model: string;
+    videos: { n: number; video_id: string; title: string; channel: string; duration_seconds: number; from: { id: string; title: string }[] }[];
+    groups: { title: string; to_id: string | null; videos: number[] }[];
+  }>("/playlists/sort/plan", { method: "POST", body: JSON.stringify({ playlist_ids: playlistIds, model, instruction, use_mine: useMine }) });
+  return {
+    model: r.model,
+    videos: r.videos.map((v) => ({ n: v.n, videoId: v.video_id, title: v.title, channel: v.channel, durationSeconds: v.duration_seconds, from: v.from })),
+    groups: r.groups.map((g) => ({ title: g.title, toId: g.to_id, videos: g.videos })),
+  };
+}
+
+/** Move the videos as in the plan, as one action in the history. */
+export async function applySort(groups: { to: Destination; videos: SortVideo[] }[], model: string) {
+  const body = {
+    model,
+    groups: groups.map((g) => ({ ...destinationBody(g.to), videos: g.videos.flatMap((v) => v.from.map((f) => ({ from_id: f.id, video_id: v.videoId }))) })),
+  };
+  return moved(await apiRequest<ServerMove>("/playlists/sort/apply", { method: "POST", body: JSON.stringify(body) }));
+}
+
+/** Every move, merge and sort, newest first. */
 export async function listActions(): Promise<PlaylistAction[]> {
   return (await apiRequest<{ actions: ServerAction[] }>("/playlists/history")).actions.map(toAction);
 }
 
-/** The videos of one move or merge. */
+/** The videos of one move, merge or sort. */
 export async function getMoved(actionId: string): Promise<MovedVideo[]> {
   return (await apiRequest<{ entries: ServerMoved[] }>(`/playlists/history/${encodeURIComponent(actionId)}`)).entries.map(toMoved);
 }

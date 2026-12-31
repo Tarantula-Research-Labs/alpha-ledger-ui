@@ -6,8 +6,11 @@ import { GearSpinner } from "@/core/ui/GearSpinner";
 import { formatDateTime } from "@/core/format";
 import { useLedger } from "@/data/LedgerProvider";
 import { ServerGate } from "@/features/experiments/ServerGate";
+import { modelLabel } from "@/features/study/study";
 import { errorText, getMoved, listActions, undoAction, videoCount, type MovedVideo, type PlaylistAction } from "./playlists";
 import pl from "./playlists.module.css";
+
+const DONE = { move: "Moved", merge: "Merged", sort: "Sorted" };
 
 const quoted = (names: string[]) => names.map((n) => `“${n}”`).join(", ");
 
@@ -22,7 +25,7 @@ function undoneText(putBack: number, gone: number): string {
   return gone > 0 ? `${text} ${gone} had already left the playlist ${gone === 1 ? "it was" : "they were"} moved to, so check for a second copy.` : text;
 }
 
-// One move or merge: what happened, its videos (loaded when you open them), and Undo for all of it or for one video.
+// One move, merge or sort: what happened, its videos (loaded when you open them), and Undo for all of it or for one video.
 function Action({ action, onChange }: { action: PlaylistAction; onChange: (a: PlaylistAction) => void }) {
   const [open, setOpen] = useState(false);
   const [videos, setVideos] = useState<MovedVideo[] | null>(null);
@@ -63,7 +66,8 @@ function Action({ action, onChange }: { action: PlaylistAction; onChange: (a: Pl
       <div className={pl.actionHead}>
         <div className={pl.actionText}>
           <strong>
-            {action.kind === "merge" ? "Merged" : "Moved"} {videoCount(action.videos)}
+            {DONE[action.kind]} {videoCount(action.videos)}
+            {action.model && ` with ${modelLabel(action.model)}`}
           </strong>
           <span className={pl.actionPath}>
             {quoted(action.from)} → {quoted(action.to)}
@@ -99,7 +103,7 @@ function Action({ action, onChange }: { action: PlaylistAction; onChange: (a: Pl
                     {v.title}
                   </a>
                   <span className={pl.cardMeta}>
-                    {v.channel} · was number {v.position} in “{v.fromTitle}”
+                    {v.channel} · was number {v.position} in “{v.fromTitle}”{action.to.length > 1 && `, went to “${v.toTitle}”`}
                   </span>
                 </div>
                 {v.undoneAt ? (
@@ -134,7 +138,7 @@ function Action({ action, onChange }: { action: PlaylistAction; onChange: (a: Pl
   );
 }
 
-// Every move and merge, newest first.
+// Every move, merge and sort, newest first.
 export function HistoryPage() {
   const { server } = useLedger();
   const [actions, setActions] = useState<PlaylistAction[] | null>(null);
@@ -155,7 +159,7 @@ export function HistoryPage() {
 
   return (
     <div className={pl.page}>
-      <PageHeader title="Playlists history" back={{ href: "/playlists", label: "All playlists" }} sub="Every video you moved or merged, with its link and where it was. Undo puts videos back." />
+      <PageHeader title="Playlists history" back={{ href: "/playlists", label: "All playlists" }} sub="Every video you moved, merged or sorted, with its link and where it was. Undo puts videos back." />
       <ServerGate>
         {error ? (
           <EmptyState title="The history couldn't be loaded." action={<Button onClick={() => void load()}>Try again</Button>}>
@@ -165,7 +169,7 @@ export function HistoryPage() {
           <GearSpinner label="Loading the history…" />
         ) : actions.length === 0 ? (
           <EmptyState title="Nothing moved yet" action={<ButtonLink href="/playlists">All playlists</ButtonLink>}>
-            <p>Open a playlist and use Select to move videos, or use Merge on the Playlists page. Each move is listed here.</p>
+            <p>Open a playlist and use Select to move videos, or use Merge or Sort with AI on the Playlists page. Each move is listed here.</p>
           </EmptyState>
         ) : (
           <ul className={pl.history}>

@@ -79,17 +79,16 @@ const toCard = (c: ServerCard): PlaylistCard => ({
   youtubeTitle: c.youtube_title ?? null,
 });
 
-const toPlaylist = (p: ServerPlaylist): Playlist => ({
-  ...toCard(p),
-  videos: p.videos.map((v) => ({
-    videoId: v.video_id,
-    title: v.title,
-    channel: v.channel,
-    durationSeconds: v.duration_seconds,
-    thumbnail: v.thumbnail,
-    embeddable: v.embeddable,
-  })),
+const toVideo = (v: ServerVideo): PlaylistVideo => ({
+  videoId: v.video_id,
+  title: v.title,
+  channel: v.channel,
+  durationSeconds: v.duration_seconds,
+  thumbnail: v.thumbnail,
+  embeddable: v.embeddable,
 });
+
+const toPlaylist = (p: ServerPlaylist): Playlist => ({ ...toCard(p), videos: p.videos.map(toVideo) });
 
 // The server's list comes from an eventually consistent index, so for a moment after a change it can miss a new playlist,
 // show an old count or still show a removed one. What this browser has just seen from the server wins.
@@ -180,6 +179,38 @@ export async function addVideo(id: string, url: string): Promise<Playlist> {
 /** Take one video out of one of your own playlists. */
 export async function removeVideo(id: string, videoId: string): Promise<Playlist> {
   return remember(toPlaylist(await apiRequest<ServerPlaylist>(`/playlists/${encodeURIComponent(id)}/videos/${encodeURIComponent(videoId)}`, { method: "DELETE" })));
+}
+
+/* ---------- Adding a video with a suggestion ---------- */
+
+export type Provider = "gemini" | "openai";
+
+/** Where a provider would put a video: one of your playlists (toId), or a new one with this name (toId null). */
+export interface Suggestion {
+  model: string;
+  toId: string | null;
+  title: string;
+  reason: string;
+}
+
+/** The video behind a link, and your own playlists that already have it. */
+export async function lookVideo(url: string): Promise<{ video: PlaylistVideo; in: { id: string; title: string }[] }> {
+  const r = await apiRequest<{ video: ServerVideo; in: { id: string; title: string }[] }>("/playlists/video/look", { method: "POST", body: JSON.stringify({ url }) });
+  return { video: toVideo(r.video), in: r.in };
+}
+
+/** Ask one provider where a video belongs. Nothing is saved. */
+export async function suggestPlaylist(videoId: string, provider: Provider): Promise<Suggestion> {
+  const r = await apiRequest<{ model: string; to_id: string | null; title: string; reason: string }>("/playlists/video/suggest", {
+    method: "POST",
+    body: JSON.stringify({ video_id: videoId, provider }),
+  });
+  return { model: r.model, toId: r.to_id, title: r.title, reason: r.reason };
+}
+
+/** Save a video in one of your own playlists, or in a new one (made by the server). */
+export async function saveVideo(videoId: string, to: Destination): Promise<Playlist> {
+  return remember(toPlaylist(await apiRequest<ServerPlaylist>("/playlists/video/save", { method: "POST", body: JSON.stringify({ video_id: videoId, ...destinationBody(to) }) })));
 }
 
 /* ---------- Moving videos, and the history ---------- */

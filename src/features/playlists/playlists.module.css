@@ -91,6 +91,15 @@
 .planBar { position: sticky; top: 64px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border: 1px solid var(--line-strong); border-radius: var(--r-panel); background: var(--panel-head); }
 .placePick { flex: none; width: 210px; max-width: 45%; }
 
+/* ---------- Add a video, with a suggestion from each model ---------- */
+.found { display: flex; gap: 12px; }
+.answers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.answer { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--line-strong); border-radius: var(--r-panel); overflow-wrap: anywhere; }
+.answer > button { margin-top: auto; }
+.answer .field, .ownChoice .field { width: 100%; }
+.ownChoice { display: grid; gap: 8px; justify-items: start; padding-top: 12px; border-top: 1px solid var(--line); }
+.ownChoice input { width: 100%; }
+
 /* ---------- Dialogs ---------- */
 .form { display: grid; gap: 14px; width: min(460px, 78vw); }
 .field { display: grid; gap: 4px; font-size: var(--fs-sm); }
@@ -122,4 +131,5 @@
   .actions { justify-content: flex-start; }
   .vthumb { width: 100px; }
   .planBar { position: static; }
+  .answers { grid-template-columns: minmax(0, 1fr); }
 }

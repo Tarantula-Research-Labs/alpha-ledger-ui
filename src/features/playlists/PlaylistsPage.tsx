@@ -7,6 +7,7 @@ import { Button, ButtonLink, EmptyState, PageHeader } from "@/core/ui";
 import { GearSpinner } from "@/core/ui/GearSpinner";
 import { PinIcon, PlaylistsIcon } from "@/core/ui/icons";
 import { ServerGate } from "@/features/experiments/ServerGate";
+import { AddVideoDialog } from "./AddVideoDialog";
 import { DestinationDialog, TextDialog } from "./PlaylistDialogs";
 import { createPlaylist, errorText, importPlaylist, mergePlaylists, pinPlaylist, totalLength, usePlaylists, videoCount, type PlaylistCard } from "./playlists";
 import pl from "./playlists.module.css";
@@ -80,10 +81,12 @@ function Row({ card, onPin, pinning }: { card: PlaylistCard; onPin: () => void; 
 }
 
 // Every playlist, in four sections side by side: Pinned, Self-created, Imported and goal-based learning (on a phone, four buttons switch between them).
-// Click one to open its videos. Add a YouTube playlist by link, or make your own. Merge moves the videos
+// Click one to open its videos. Add video asks Gemini and ChatGPT which playlist a new video belongs in. Add a YouTube playlist by link,
+// or make your own. Merge moves the videos
 // of several playlists into one of your own; Sort asks a model to group videos by topic; History lists all of that, and can undo it.
 export function PlaylistsPage() {
   const { cards, loading, error, reload, added, changed } = usePlaylists();
+  const [addingVideo, setAddingVideo] = useState(false);
   const [adding, setAdding] = useState(false);
   const [making, setMaking] = useState(false);
   const [pinning, setPinning] = useState<string | null>(null); // the playlist whose pin is being saved
@@ -130,6 +133,11 @@ export function PlaylistsPage() {
         <span className={pl.note} data-failed={note.failed || undefined} role={note.failed ? "alert" : "status"}>
           {note.text}
         </span>
+      )}
+      {cards && (
+        <Button variant="primary" onClick={() => setAddingVideo(true)}>
+          Add video
+        </Button>
       )}
       {cards && cards.length > 0 && (
         <Button
@@ -213,6 +221,7 @@ export function PlaylistsPage() {
           </>
         )}
       </ServerGate>
+      <AddVideoDialog open={addingVideo} onClose={() => setAddingVideo(false)} cards={cards ?? []} onSaved={added} />
       <TextDialog
         open={adding}
         onClose={() => setAdding(false)}
